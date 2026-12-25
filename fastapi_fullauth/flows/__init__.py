@@ -1,7 +1,7 @@
 from fastapi_fullauth.flows.change_password import change_password
 from fastapi_fullauth.flows.credentials import last_method_detail, remaining_login_methods
 from fastapi_fullauth.flows.email_verify import create_email_verification_token, verify_email
-from fastapi_fullauth.flows.login import login
+from fastapi_fullauth.flows.login import authenticate_password, login
 from fastapi_fullauth.flows.logout import logout, logout_with_refresh_token
 from fastapi_fullauth.flows.oauth import (
     build_link_authorization_url,
@@ -18,6 +18,7 @@ from fastapi_fullauth.flows.refresh import refresh
 from fastapi_fullauth.flows.register import register
 
 __all__ = [
+    "authenticate_password",
     "build_link_authorization_url",
     "change_password",
     "create_email_verification_token",
