@@ -132,9 +132,13 @@ filterwarnings = [
   "error::DeprecationWarning",
   "error::PendingDeprecationWarning",
   "ignore:In-memory backends in use:UserWarning",
+  # FastAPI 0.162.5 imports this on every start. It is the last release for
+  # Python 3.10, so the line goes when we drop 3.10.
+  "ignore:The opentelemetry._logs module is deprecated:DeprecationWarning",
 ]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 
 [tool.ruff]
 line-length = 100
