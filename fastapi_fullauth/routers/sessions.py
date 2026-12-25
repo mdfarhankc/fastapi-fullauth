@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 
 from fastapi_fullauth.adapters.base import SessionAdapterMixin
 from fastapi_fullauth.dependencies.current_user import CurrentUser, _extract_token, get_fullauth
-from fastapi_fullauth.exceptions import CREDENTIALS_EXCEPTION, TokenError
+from fastapi_fullauth.exceptions import TokenError, credentials_error
 from fastapi_fullauth.flows.sessions import list_sessions, revoke_other_sessions, revoke_session
 from fastapi_fullauth.routers._schemas import MessageResponse
 from fastapi_fullauth.types import SessionInfo
@@ -74,7 +74,7 @@ def create_sessions_router() -> APIRouter:
         if family_id is None:
             # Without the current family we can't tell which session to keep;
             # refusing avoids signing the caller out of their own session too.
-            raise CREDENTIALS_EXCEPTION
+            raise credentials_error()
         adapter = cast("SessionAdapterMixin", fullauth.adapter)
         count = await revoke_other_sessions(
             adapter, user.id, family_id, token_engine=fullauth.token_engine

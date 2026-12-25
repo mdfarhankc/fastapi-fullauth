@@ -12,7 +12,7 @@ from fastapi_fullauth.dependencies.current_user import (
 )
 from fastapi_fullauth.exceptions import AuthenticationError
 from fastapi_fullauth.flows import mfa as mfa_flow
-from fastapi_fullauth.flows.reauth import verify_recent_auth
+from fastapi_fullauth.routers._presence import require_presence
 from fastapi_fullauth.routers._schemas import LoginResponse
 from fastapi_fullauth.types import TokenPair, TokenPayload, UserSchema, UserSchemaType
 
@@ -73,22 +73,6 @@ def _require_adapter(fullauth: "FullAuth") -> None:
         raise HTTPException(status_code=501, detail="Adapter does not support two-factor")
 
 
-async def _prove_presence(
-    fullauth: "FullAuth", user: UserSchema, payload: TokenPayload, current_password: str | None
-) -> None:
-    """Adding or removing a second factor is an account-security action."""
-    try:
-        await verify_recent_auth(
-            payload,
-            hashed_password=await fullauth.adapter.get_hashed_password(user.id),
-            current_password=current_password,
-            max_age_seconds=fullauth.config.REAUTH_MAX_AGE_SECONDS,
-            max_password_length=fullauth.config.PASSWORD_MAX_LENGTH,
-        )
-    except AuthenticationError as e:
-        raise HTTPException(status_code=403, detail=str(e)) from e
-
-
 class EnrollRequest(BaseModel):
     current_password: str | None = None
 
@@ -136,13 +120,16 @@ def create_mfa_router(
         ),
     )
     async def enroll_route(
+        request: Request,
         user: CurrentUser,
         payload: TokenPayload = Depends(current_token_payload),
         fullauth: "FullAuth" = Depends(get_fullauth),
         data: EnrollRequest | None = Body(None),
     ) -> EnrollResponse:
         _require_adapter(fullauth)
-        await _prove_presence(fullauth, user, payload, data.current_password if data else None)
+        await require_presence(
+            fullauth, request, user, payload, data.current_password if data else None
+        )
 
         issuer = fullauth.config.MFA_ISSUER or "fastapi-fullauth"
         try:
@@ -184,13 +171,16 @@ def create_mfa_router(
         ),
     )
     async def disable_route(
+        request: Request,
         user: CurrentUser,
         payload: TokenPayload = Depends(current_token_payload),
         fullauth: "FullAuth" = Depends(get_fullauth),
         data: EnrollRequest | None = Body(None),
     ) -> None:
         _require_adapter(fullauth)
-        await _prove_presence(fullauth, user, payload, data.current_password if data else None)
+        await require_presence(
+            fullauth, request, user, payload, data.current_password if data else None
+        )
         await mfa_flow.disable(fullauth.adapter, user.id)
         await fullauth.hooks.emit("after_mfa_disabled", user=user)
 
@@ -209,7 +199,7 @@ def create_mfa_router(
         response: Response,
         fullauth: "FullAuth" = Depends(get_fullauth),
     ) -> TokenPair:
-        from fastapi_fullauth.exceptions import CREDENTIALS_EXCEPTION, TokenError
+        from fastapi_fullauth.exceptions import TokenError, credentials_error
         from fastapi_fullauth.flows.tokens import issue_token_pair
         from fastapi_fullauth.routers._transport import write_tokens
         from fastapi_fullauth.utils import request_session_metadata
@@ -225,23 +215,23 @@ def create_mfa_router(
             )
             user_id = fullauth.adapter.parse_user_id(payload.sub)
         except (TokenError, ValueError):
-            raise CREDENTIALS_EXCEPTION from None
+            raise credentials_error() from None
 
         lockout_key = f"mfa:{user_id}"
         if fullauth.lockout and await fullauth.lockout.is_locked(lockout_key):
             logger.warning("MFA blocked; too many failures: user_id=%s", user_id)
-            raise CREDENTIALS_EXCEPTION
+            raise credentials_error()
 
         user = await fullauth.adapter.get_user_by_id(user_id)
         if user is None or not user.is_active:
-            raise CREDENTIALS_EXCEPTION
+            raise credentials_error()
 
         try:
             await mfa_flow.verify_code(fullauth.adapter, user_id, data.code)
         except AuthenticationError:
             if fullauth.lockout:
                 await fullauth.lockout.record_failure(lockout_key)
-            raise CREDENTIALS_EXCEPTION from None
+            raise credentials_error() from None
 
         if fullauth.lockout:
             await fullauth.lockout.clear(lockout_key)

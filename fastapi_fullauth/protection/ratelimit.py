@@ -225,9 +225,21 @@ def create_rate_limiter(
     return backend_cls(**kwargs)
 
 
+# Route name -> the AuthRateLimits field holding its cap. Every field needs an
+# entry: a cap nothing enforces looks configured and does nothing.
+AUTH_RATE_LIMIT_ROUTES: dict[str, str] = {
+    "login": "login",
+    "register": "register",
+    "password-reset": "password_reset",
+    "passkey-authenticate": "passkey_auth",
+    "refresh": "refresh",
+    "reauth": "reauth",
+    "mfa": "mfa",
+}
+
+
 class AuthRateLimiter:
-    """Per-route auth rate limiter. Wraps individual RateLimiter instances
-    for login, register, and password-reset routes."""
+    """Per-route auth rate limiter, one limiter per ``AUTH_RATE_LIMIT_ROUTES`` entry."""
 
     def __init__(self, config: "FullAuthConfig") -> None:
         self._limiters: dict[str, RateLimiter | RedisRateLimiter] = {}
@@ -235,17 +247,9 @@ class AuthRateLimiter:
             return
 
         window = config.AUTH_RATE_LIMIT_WINDOW_SECONDS
-        limits = config.AUTH_RATE_LIMITS
-        self._limiters["login"] = create_rate_limiter(config, limits.login, window)
-        self._limiters["register"] = create_rate_limiter(config, limits.register, window)
-        self._limiters["password-reset"] = create_rate_limiter(
-            config, limits.password_reset, window
-        )
-        self._limiters["passkey-authenticate"] = create_rate_limiter(
-            config, limits.passkey_auth, window
-        )
-        self._limiters["refresh"] = create_rate_limiter(config, limits.refresh, window)
-        self._limiters["reauth"] = create_rate_limiter(config, limits.reauth, window)
+        for route_name, field in AUTH_RATE_LIMIT_ROUTES.items():
+            cap = getattr(config.AUTH_RATE_LIMITS, field)
+            self._limiters[route_name] = create_rate_limiter(config, cap, window)
 
     async def aclose(self) -> None:
         for limiter in self._limiters.values():
@@ -256,6 +260,12 @@ class AuthRateLimiter:
                 await close()
 
     async def check(self, route_name: str, client_ip: str) -> None:
+        if route_name not in AUTH_RATE_LIMIT_ROUTES:
+            # Passing an unknown name silently would leave the route unmetered.
+            raise ValueError(
+                f"Unknown auth rate limit route: {route_name}. "
+                f"Valid names: {', '.join(sorted(AUTH_RATE_LIMIT_ROUTES))}."
+            )
         limiter = self._limiters.get(route_name)
         if limiter is None:
             return

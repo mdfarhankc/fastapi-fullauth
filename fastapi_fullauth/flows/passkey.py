@@ -14,6 +14,7 @@ from fastapi_fullauth.types import PasskeyCredential, TokenPair, UserID, UserSch
 
 if TYPE_CHECKING:
     from fastapi_fullauth.core.tokens import TokenEngine
+    from fastapi_fullauth.flows.tokens import ClaimsProvider
 
 logger = logging.getLogger("fastapi_fullauth.passkey")
 
@@ -40,6 +41,10 @@ def _known_transports(values: Any) -> list[str]:
         return []
     known = {transport.value for transport in AuthenticatorTransport}
     return [value for value in values if isinstance(value, str) and value in known]
+
+
+def _registration_prefix(user: UserSchema) -> str:
+    return f"passkey:reg:{user.id}:"
 
 
 async def begin_registration(
@@ -82,7 +87,7 @@ async def begin_registration(
         ),
     )
 
-    challenge_key = f"passkey:reg:{secrets.token_hex(16)}"
+    challenge_key = f"{_registration_prefix(user)}{secrets.token_hex(16)}"
     await challenge_store.store(challenge_key, _b64_encode(options.challenge), ttl=challenge_ttl)
 
     import json
@@ -105,6 +110,12 @@ async def complete_registration(
 ) -> PasskeyCredential:
     """Verify WebAuthn registration response and store the credential."""
     from webauthn import verify_registration_response
+
+    # Only the user who began may finish. Beginning is what proves presence, so a
+    # challenge from another account would let a stolen session skip that check.
+    if not challenge_key.startswith(_registration_prefix(user)):
+        logger.warning("Passkey registration refused; foreign challenge: user_id=%s", user.id)
+        raise ValueError("Challenge expired or invalid")
 
     challenge_b64 = await challenge_store.pop(challenge_key)
     if challenge_b64 is None:
@@ -201,6 +212,7 @@ async def complete_authentication(
     require_user_verification: bool = True,
     user_agent: str | None = None,
     ip_address: str | None = None,
+    extra_claims_provider: "ClaimsProvider | None" = None,
 ) -> tuple[TokenPair, UserSchema]:
     """Verify WebAuthn authentication response and issue JWT tokens."""
     from webauthn import verify_authentication_response
@@ -255,7 +267,12 @@ async def complete_authentication(
         raise ValueError("User not found or inactive")
 
     token_pair = await issue_token_pair(
-        adapter, token_engine, user, user_agent=user_agent, ip_address=ip_address
+        adapter,
+        token_engine,
+        user,
+        extra_claims=await extra_claims_provider(user) if extra_claims_provider else None,
+        user_agent=user_agent,
+        ip_address=ip_address,
     )
 
     logger.info("Passkey authentication: user_id=%s", user.id)

@@ -188,6 +188,13 @@ class AdapterConformance:
         new_hashed = await adapter.get_hashed_password(user.id)
         assert new_hashed != hashed
 
+    async def test_clear_password_leaves_no_usable_password(self, adapter, make_user):
+        user = await make_user("clear-password@test.com")
+        await adapter.set_password(user.id, "old-hash")
+
+        await adapter.clear_password(user.id)
+        assert await adapter.get_hashed_password(user.id) is None
+
     async def test_set_user_verified(self, adapter, make_user):
         user = await make_user("verify@test.com")
         assert user.is_verified is False

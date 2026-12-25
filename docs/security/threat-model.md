@@ -45,12 +45,24 @@ Some backends must choose between availability and strictness when Redis is unre
 
 ## Destructive actions require recent authentication
 
-Deleting an account and setting a first password on an account that has none both
+Deleting an account, setting a first password on an account that has none, turning
+a second factor on or off, adding a passkey and linking an OAuth provider all
 require proof that the person is present, not just that a session exists: either
 the current password, or credentials checked within `REAUTH_MAX_AGE_SECONDS`
 (5 minutes by default). The age comes from an `auth_time` claim stamped when
 credentials are checked and carried unchanged through refresh rotation, so
-refreshing a stolen token does not renew it.
+refreshing a stolen token does not renew it. Password attempts on these routes share
+the `reauth` rate limit.
+
+Removing a passkey or unlinking a provider does not ask for this proof.
+
+## Signing in with OAuth to an unverified account
+
+Anyone can register an address they do not own and wait for its owner to arrive.
+When a provider confirms the owner's email and it matches an account that was never
+verified, the password, sessions, passkeys, second factor and linked providers
+already on that account are removed before the owner is signed in. Its profile data
+is kept. Verified accounts are linked without any of this.
 
 ## Separating services that share a secret
 

@@ -2,7 +2,7 @@
 
 fastapi-fullauth provides two levels of rate limiting, plus account lockout for brute-force protection:
 
-1. **Auth rate limits**: per-route limits on login, register, password reset, passkey-authenticate, and refresh. Built into the routers, enabled by default.
+1. **Auth rate limits**: per-route limits on login, register, password reset, passkey-authenticate, refresh, re-authentication and two-factor codes. Built into the routers, enabled by default.
 2. **`RateLimitMiddleware`**: a generic per-IP request limiter. Not wired automatically; add it yourself with `app.add_middleware(...)`.
 3. **Account lockout**: locks accounts after too many failed login attempts. Different from rate limiting: lockout is per-account (by email), rate limiting is per-IP.
 
@@ -17,6 +17,8 @@ Enabled by default. Protects auth endpoints from brute force:
 | Password reset / email verify | 3/min | `password_reset` |
 | Passkey authenticate | 10/min | `passkey_auth` |
 | Refresh | 30/min | `refresh` |
+| Current password on an account route | 5/min | `reauth` |
+| Two-factor code | 5/min | `mfa` |
 
 All routes share the same window (`AUTH_RATE_LIMIT_WINDOW_SECONDS`, default 60). The algorithm is sliding-window: it tracks request timestamps and counts how many fall within the current window.
 
@@ -148,6 +150,8 @@ When `X-Forwarded-For` contains a chain, the client IP is read from the **right*
 !!! danger
     Set `TRUSTED_PROXY_COUNT` to your real proxy depth. If it is larger than the number of proxies that actually append the header, an attacker can pad the chain and control the resolved IP, defeating rate limiting and lockout. When the chain is shorter than the configured count, the direct peer is used instead of a client-supplied value.
 
+Some proxies, HAProxy among them, add their own header line instead of extending the one the client sent. Repeated lines are joined in order before counting, so the same rule applies.
+
 Common proxy configurations:
 
 | Proxy | Header to trust |
@@ -161,25 +165,19 @@ This setting applies to both auth rate limits and any `RateLimitMiddleware` you 
 
 ## Custom backends
 
-Register your own lockout or rate limiter backend:
+The `*_BACKEND` settings accept `memory` and `redis` only. To use your own lockout store, subclass `LockoutManager` and assign it after creating `FullAuth`:
 
 ```python
-from fastapi_fullauth.protection.lockout import LockoutManager, register_lockout_backend
-from fastapi_fullauth.protection.ratelimit import register_rate_limiter_backend
+from fastapi_fullauth.protection.lockout import LockoutManager
 
 class DatabaseLockoutManager(LockoutManager):
-    def __init__(self, max_attempts, lockout_seconds, **kwargs):
-        super().__init__(max_attempts, lockout_seconds)
-
     async def is_locked(self, key: str) -> bool: ...
     async def record_failure(self, key: str) -> None: ...
     async def clear(self, key: str) -> None: ...
 
-register_lockout_backend("database", DatabaseLockoutManager)
-# Then set LOCKOUT_BACKEND="database" in config
+fullauth = FullAuth(adapter=adapter, config=config)
+fullauth.lockout = DatabaseLockoutManager(max_attempts=5, lockout_seconds=900)
 ```
-
-The same pattern works for rate limiters with `register_rate_limiter_backend()`.
 
 ## Production recommendations
 

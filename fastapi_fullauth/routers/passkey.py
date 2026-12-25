@@ -6,18 +6,27 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 
 from fastapi_fullauth.adapters.base import PasskeyAdapterMixin
-from fastapi_fullauth.dependencies.current_user import CurrentUser, get_fullauth
+from fastapi_fullauth.dependencies.current_user import (
+    CurrentUser,
+    current_token_payload,
+    get_fullauth,
+)
 from fastapi_fullauth.flows.credentials import last_method_detail, remaining_login_methods
 from fastapi_fullauth.protection.challenges import ChallengeStore
+from fastapi_fullauth.routers._presence import require_presence
 from fastapi_fullauth.routers._schemas import LoginResponse, build_login_response_model
 from fastapi_fullauth.routers._transport import write_tokens
-from fastapi_fullauth.types import TokenPair, UserSchema, UserSchemaType
+from fastapi_fullauth.types import TokenPair, TokenPayload, UserSchema, UserSchemaType
 from fastapi_fullauth.utils import request_session_metadata
 
 logger = logging.getLogger("fastapi_fullauth.routers.passkey")
 
 if TYPE_CHECKING:
     from fastapi_fullauth.fullauth import FullAuth
+
+
+class RegisterBeginRequest(BaseModel):
+    current_password: str | None = None
 
 
 class RegisterCompleteRequest(BaseModel):
@@ -54,11 +63,18 @@ def create_passkey_router(
     @router.post(
         "/passkeys/register/begin",
         status_code=200,
-        description="Begin passkey registration. Returns WebAuthn creation options.",
+        description=(
+            "Begin passkey registration. Returns WebAuthn creation options. Needs proof "
+            "of presence: `current_password`, or a session whose credentials were checked "
+            "within `REAUTH_MAX_AGE_SECONDS`. Answers 403 otherwise."
+        ),
     )
     async def register_begin(
+        request: Request,
         user: CurrentUser,
+        payload: TokenPayload = Depends(current_token_payload),
         fullauth: "FullAuth" = Depends(get_fullauth),
+        data: RegisterBeginRequest | None = Body(None),
     ) -> dict[str, Any]:
         from fastapi_fullauth.flows.passkey import begin_registration
 
@@ -67,6 +83,12 @@ def create_passkey_router(
 
         if not isinstance(fullauth.adapter, PasskeyAdapterMixin):
             raise HTTPException(status_code=501, detail="Adapter does not support passkeys")
+
+        # A passkey is a permanent way in, so a token someone found is not enough
+        # to add one.
+        await require_presence(
+            fullauth, request, user, payload, data.current_password if data else None
+        )
 
         # Narrowed by FullAuthConfig._validate_passkey_config at construction time:
         # PASSKEY_RP_ID is non-None and challenge_store is set when PASSKEY_ENABLED=True.
@@ -213,6 +235,7 @@ def create_passkey_router(
                 require_user_verification=fullauth.config.PASSKEY_REQUIRE_USER_VERIFICATION,
                 user_agent=user_agent,
                 ip_address=ip_address,
+                extra_claims_provider=fullauth.get_custom_claims,
             )
         except Exception:
             # Uniform 401 for every failure (unknown credential, bad signature,

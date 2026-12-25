@@ -232,7 +232,7 @@ async def test_registration_stores_only_known_transports(passkey_adapter):
 
     user = await _passkey_user(passkey_adapter)
     store = InMemoryChallengeStore()
-    await store.store("passkey:reg:k", "Y2hhbGxlbmdl", ttl=60)
+    await store.store(f"passkey:reg:{user.id}:k", "Y2hhbGxlbmdl", ttl=60)
     verification = SimpleNamespace(
         credential_id=b"cred-2",
         credential_public_key=b"pk",
@@ -246,7 +246,7 @@ async def test_registration_stores_only_known_transports(passkey_adapter):
 
     with patch("webauthn.verify_registration_response", return_value=verification):
         passkey = await complete_registration(
-            challenge_key="passkey:reg:k",
+            challenge_key=f"passkey:reg:{user.id}:k",
             credential=credential,
             device_name="Laptop",
             user=user,

@@ -22,7 +22,7 @@ FastAPI FullAuth is pluggable, not prescriptive. Almost every part can be swappe
 
 - **Password rules**
 
-    Plug in your own validation, strength rules, or hashing scheme. See [Password validation](auth/passwords.md).
+    Plug in your own validation and strength rules, and choose between argon2id and bcrypt. See [Password validation](auth/passwords.md).
 
 - **Token transport**
 

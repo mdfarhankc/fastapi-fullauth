@@ -6,9 +6,16 @@ End-to-end examples that combine several customization seams. Each one is self-c
 
 Give every user a `tenant_id`, stamp it into the JWT, and read it on each request without a database lookup. This combines a [custom field](adapters/index.md#custom-schemas), [custom claims](auth/custom-claims.md), and a [custom dependency](auth/dependencies.md#current_token_payload).
 
+!!! danger "Never take the tenant from the registration body"
+    `POST /register` is public. If `tenant_id` is a field on your create schema, anyone can register into any tenant by naming it. The server has to decide the tenant.
+
 **1. Add the column to your model**
 
+Every new account starts in a tenant of its own:
+
 ```python
+from uuid import uuid4
+
 from sqlmodel import Field, Relationship
 
 from fastapi_fullauth.models.sqlmodel import RefreshTokenMixin, UserMixin
@@ -19,27 +26,23 @@ class RefreshToken(RefreshTokenMixin, table=True):
 
 
 class User(UserMixin, table=True):
-    tenant_id: str = Field(default="", index=True)
+    tenant_id: str = Field(default_factory=lambda: str(uuid4()), index=True)
     refresh_tokens: list[RefreshToken] = Relationship()
 ```
 
-**2. Extend the schemas**
+**2. Extend the read schema**
 
-The read schema exposes `tenant_id` and protects it from `PATCH /me`; the create schema makes it part of registration. Extra create-schema fields are written straight to your model column.
+It exposes `tenant_id` and protects it from `PATCH /me`. Leave the create schema alone, so a `tenant_id` sent to `/register` is ignored.
 
 ```python
 from typing import ClassVar
 
-from fastapi_fullauth import CreateUserSchema, UserSchema
+from fastapi_fullauth import UserSchema
 
 
 class TenantUser(UserSchema):
     tenant_id: str = ""
     PROTECTED_FIELDS: ClassVar[set[str]] = UserSchema.PROTECTED_FIELDS | {"tenant_id"}
-
-
-class TenantCreate(CreateUserSchema):
-    tenant_id: str
 ```
 
 **3. Wire the adapter and stamp the claim**
@@ -56,7 +59,6 @@ adapter = SQLModelAdapter(
     user_model=User,
     refresh_token_model=RefreshToken,
     user_schema=TenantUser,
-    create_user_schema=TenantCreate,
 )
 
 
@@ -71,7 +73,15 @@ fullauth = FullAuth(
 )
 ```
 
-`POST /register` now accepts `tenant_id` alongside `email` and `password`, and every issued access token carries the tenant in `extra`.
+Every issued access token now carries the tenant in `extra`.
+
+To move someone into an existing tenant, do it from a route that has checked they were invited:
+
+```python
+await fullauth.adapter.update_user(user.id, {"tenant_id": invite.tenant_id})
+```
+
+Have the client refresh afterwards so its token picks up the new tenant.
 
 **4. Read the tenant on each request**
 

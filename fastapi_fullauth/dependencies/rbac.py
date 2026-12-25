@@ -5,7 +5,7 @@ from fastapi import Depends
 
 from fastapi_fullauth.adapters.base import PermissionAdapterMixin
 from fastapi_fullauth.dependencies.current_user import current_user, get_fullauth
-from fastapi_fullauth.exceptions import FORBIDDEN_EXCEPTION
+from fastapi_fullauth.exceptions import forbidden_error
 from fastapi_fullauth.types import UserSchema
 
 if TYPE_CHECKING:
@@ -25,7 +25,7 @@ def require_role(*roles: str) -> Callable[..., Coroutine[Any, Any, UserSchema]]:
         # roles field; caller gets a clean 403 instead of AttributeError.
         user_roles = set(getattr(user, "roles", []) or [])
         if not user_roles.intersection(roles):
-            raise FORBIDDEN_EXCEPTION
+            raise forbidden_error()
 
         return user
 
@@ -55,7 +55,7 @@ def require_permission(*permissions: str) -> Callable[..., Coroutine[Any, Any, U
             )
         user_perms = await adapter.get_user_permissions(user.id)
         if not set(permissions).intersection(user_perms):
-            raise FORBIDDEN_EXCEPTION
+            raise forbidden_error()
 
         return user
 

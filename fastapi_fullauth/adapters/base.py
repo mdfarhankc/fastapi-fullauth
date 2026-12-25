@@ -1,3 +1,4 @@
+import secrets
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -9,6 +10,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, TypeAdapter
 
+from fastapi_fullauth.core.crypto import ahash_password
 from fastapi_fullauth.types import (
     CreateUserSchemaType,
     MFACredential,
@@ -129,6 +131,17 @@ class AbstractUserAdapter(ABC, Generic[UserSchemaType, CreateUserSchemaType]):
 
     @abstractmethod
     async def set_password(self, user_id: UserID, hashed_password: str) -> None: ...
+
+    async def clear_password(self, user_id: UserID) -> None:
+        """Remove the user's password so it can no longer be used to sign in.
+
+        The default goes through ``update_user``. An adapter that keeps the hash
+        somewhere ``update_user`` does not reach gets an unguessable password
+        instead, so the old one never survives the call.
+        """
+        await self.update_user(user_id, {"hashed_password": None})
+        if await self.get_hashed_password(user_id) is not None:
+            await self.set_password(user_id, await ahash_password(secrets.token_urlsafe(32)))
 
     @abstractmethod
     async def store_refresh_token(self, token: RefreshToken) -> None: ...

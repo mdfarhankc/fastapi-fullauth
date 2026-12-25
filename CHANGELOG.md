@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased
+
+### Security
+
+- **Signing in with OAuth could hand an account to whoever registered the address first.** Someone could register a victim's email with a password, wait for them to sign in with Google, and keep using that password on the linked account. When the matching account never verified its email, its password, sessions, passkeys, second factor and linked providers are now removed before the owner is signed in, and the account is marked verified. A user who registered with a password, never verified and then used OAuth has to set a password again.
+- **Every rejected request leaked memory.** The library raised shared exception objects, and raising one adds to its traceback, so each 401 kept its request and token in memory until the process ended. Anyone could trigger it without signing in. If your code raises `CREDENTIALS_EXCEPTION`, `FORBIDDEN_EXCEPTION`, `USER_EXISTS_EXCEPTION` or `OAUTH_ERROR_EXCEPTION`, raise `credentials_error()`, `forbidden_error()`, `user_exists_error()` or `oauth_error()` instead.
+- **Two-factor codes had no rate limit.** `AUTH_RATE_LIMITS.mfa` was accepted and never applied. An unknown name passed to `check_auth_rate_limit` now raises rather than passing every request.
+- **Turning two-factor on or off allowed unlimited password guesses.** Those routes now share the `reauth` limit with `DELETE /me`.
+- **A client behind HAProxy could choose its own IP address** and so avoid rate limits. When a proxy added its own `X-Forwarded-For` line, only the client's was read.
+- **Access tokens outlived a deleted account** on routes that read only the token. Deleting an account now revokes them.
+- **Adding a passkey or linking a provider needs recent authentication,** since either is a permanent way in for whoever holds a stolen session. A passkey registration can only be completed by the user who began it.
+- **The multi-tenant recipe let anyone join any tenant,** because it read `tenant_id` from the public registration body. If you followed it, take the field off your create schema.
+
+### Added
+
+- `POST /oauth/{provider}/link/authorize`, which takes `current_password` for a session that is no longer recent.
+- `AbstractUserAdapter.clear_password()`. It has a default, so custom adapters need no change.
+
+### Changed
+
+- **`POST /passkeys/register/begin` and `GET /oauth/{provider}/link/authorize` answer 403** when the user signed in more than `REAUTH_MAX_AGE_SECONDS` ago. Send `current_password`, or have them sign in again.
+- **`init_app()` raises when MFA is enabled but `mfa` is missing from `include_routers`.** Leaving it out used to switch the second factor off silently. With `bind()`, a warning is logged at sign-in instead.
+
+### Fixed
+
+- **Custom claims were missing from the first token after OAuth and passkey sign-in,** and appeared only after a refresh.
+- Documentation that described custom backends as a config setting and `require_role()` as reading the token.
+
 ## 0.18.1
 
 ### Fixed

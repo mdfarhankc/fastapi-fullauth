@@ -73,7 +73,7 @@ If your callback returns any of these, a `ValueError` is raised at token creatio
 
 Custom claims are generated on:
 
-- **Login** - embedded in the access token
+- **Login** - embedded in the access token, including after a second factor
 - **Token refresh** - the callback runs again with the current user state
 - **OAuth callback** - embedded after OAuth user creation/linking
 - **Passkey authentication** - embedded in the issued token
@@ -97,13 +97,6 @@ async def add_claims(user):
 ```python
 async def add_claims(user):
     return {"plan": user.subscription_plan, "features": user.feature_flags}
-```
-
-**Session metadata**: embed login method for audit trails.
-
-```python
-async def add_claims(user):
-    return {"login_method": "password"}  # or "oauth:google", "passkey"
 ```
 
 ## Performance considerations

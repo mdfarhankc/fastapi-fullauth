@@ -5,7 +5,7 @@ from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import ValidationError
 
-from fastapi_fullauth.exceptions import CREDENTIALS_EXCEPTION
+from fastapi_fullauth.exceptions import credentials_error
 from fastapi_fullauth.types import TokenPayload, UserSchema, UserSchemaType
 
 if TYPE_CHECKING:
@@ -43,7 +43,7 @@ async def _extract_optional_token(
 
 async def _extract_token(token: str | None = Depends(_extract_optional_token)) -> str:
     if token is None:
-        raise CREDENTIALS_EXCEPTION
+        raise credentials_error()
     return token
 
 
@@ -63,12 +63,12 @@ async def current_token_payload(
     try:
         payload = await fullauth.token_engine.decode_token(token, expected_type="access")
     except TokenError:
-        raise CREDENTIALS_EXCEPTION
+        raise credentials_error()
 
     # A session token must not carry a purpose (password-reset, email-verify,
     # oauth-state tokens are access-typed but purpose-scoped).
     if payload.extra.get("purpose"):
-        raise CREDENTIALS_EXCEPTION
+        raise credentials_error()
 
     return payload
 
@@ -80,11 +80,11 @@ async def current_user(
     try:
         user_id = fullauth.adapter.parse_user_id(payload.sub)
     except (ValueError, ValidationError):
-        raise CREDENTIALS_EXCEPTION
+        raise credentials_error()
 
     user = await fullauth.adapter.get_user_by_id(user_id)
     if user is None or not user.is_active:
-        raise CREDENTIALS_EXCEPTION
+        raise credentials_error()
 
     return user
 
@@ -95,20 +95,20 @@ CurrentUser = Annotated[UserSchema, Depends(current_user)]
 async def current_active_verified_user(
     user: CurrentUser,
 ) -> UserSchema:
-    from fastapi_fullauth.exceptions import FORBIDDEN_EXCEPTION
+    from fastapi_fullauth.exceptions import forbidden_error
 
     if not user.is_verified:
-        raise FORBIDDEN_EXCEPTION
+        raise forbidden_error()
     return user
 
 
 async def current_superuser(
     user: CurrentUser,
 ) -> UserSchema:
-    from fastapi_fullauth.exceptions import FORBIDDEN_EXCEPTION
+    from fastapi_fullauth.exceptions import forbidden_error
 
     if not user.is_superuser:
-        raise FORBIDDEN_EXCEPTION
+        raise forbidden_error()
     return user
 
 

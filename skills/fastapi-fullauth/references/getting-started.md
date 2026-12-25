@@ -111,7 +111,7 @@ API prefix is `FULLAUTH_API_PREFIX` (default `/api/v1`), auth sub-prefix is `FUL
 fullauth.init_app(app, include_routers=["auth", "profile", "verify"])
 ```
 
-`include_routers=None` (default) registers everything available. Valid names: `"auth"`, `"profile"`, `"verify"`, `"admin"`, `"oauth"`, `"passkey"`. Unknown names raise `ValueError` at init.
+`include_routers=None` (default) registers everything available. Valid names: `"auth"`, `"profile"`, `"verify"`, `"admin"`, `"oauth"`, `"passkey"`, `"sessions"`, `"mfa"`. Unknown names raise `ValueError` at init.
 
 ## 6. Protecting your own routes
 

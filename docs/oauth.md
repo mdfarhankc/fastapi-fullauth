@@ -60,7 +60,8 @@ When OAuth providers are configured, these routes are registered automatically:
 | GET | `/auth/oauth/providers` | List configured providers |
 | GET | `/auth/oauth/{provider}/authorize` | Get authorization URL |
 | POST | `/auth/oauth/{provider}/callback` | Exchange code for tokens |
-| GET | `/auth/oauth/{provider}/link/authorize` | Authorization URL for linking to the signed-in account |
+| GET | `/auth/oauth/{provider}/link/authorize` | Authorization URL for linking to the signed-in account (recent sign-in) |
+| POST | `/auth/oauth/{provider}/link/authorize` | The same, proving presence with `current_password` |
 | POST | `/auth/oauth/{provider}/link/callback` | Link that provider account to the signed-in account |
 | GET | `/auth/oauth/accounts` | List linked OAuth accounts |
 | DELETE | `/auth/oauth/accounts/{provider}` | Unlink a provider |
@@ -126,7 +127,7 @@ From this point on, the session works exactly like email/password login. The use
 3. **User info is fetched** from the provider (email, name, picture)
 4. **Account linking logic** runs:
     - If this provider account is already linked - update tokens, return existing user
-    - If an account with the same email exists and the provider confirms the email is verified - link the OAuth account to it
+    - If an account with the same email exists and the provider confirms the email is verified - link the OAuth account to it. If that account never verified its email, [its existing credentials are removed first](#accounts-that-never-verified-their-email)
     - If the email exists but the provider hasn't verified it - reject the login (security check)
     - Otherwise - create a new user (marked as verified, since the provider confirmed their email)
 5. **JWT tokens are issued** (same as regular login)
@@ -144,6 +145,16 @@ config = FullAuthConfig(
     OAUTH_AUTO_LINK_BY_EMAIL=False,
 )
 ```
+
+### Accounts that never verified their email
+
+Someone could register another person's address, set a password, and wait for them to sign in with
+Google. So when the matching local account is unverified, linking first removes every credential on
+it: the password, all sessions, passkeys, two-factor enrolment and any linked providers. The account
+is then marked verified and the new sign-in takes over.
+
+Someone who registered with a password, skipped verification and later used Google keeps their
+account and data, but has to set a password again.
 
 ## Linking a provider while signed in
 
@@ -166,6 +177,18 @@ Authorization: Bearer <access token>
   "authorization_url": "https://github.com/login/oauth/authorize?...",
   "binding": "kZ3..."
 }
+```
+
+This needs a session whose credentials were checked within `REAUTH_MAX_AGE_SECONDS` (5 minutes by
+default), because a linked provider is a permanent way into the account. An older session gets
+`403`. It can prove presence with the current password instead, using `POST` on the same path so the
+password stays out of the URL:
+
+```
+POST /api/v1/auth/oauth/github/link/authorize
+Authorization: Bearer <access token>
+
+{"redirect_uri": "https://app.example.com/settings/callback", "current_password": "..."}
 ```
 
 Store the `binding` exactly as you do when signing in, send the user to `authorization_url`, then

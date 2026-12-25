@@ -73,7 +73,7 @@ All routes are under the auth prefix (default `/api/v1/auth`):
 
 | Method | Path | Auth required | Description |
 |--------|------|:---:|-------------|
-| POST | `/passkeys/register/begin` | Yes | Start passkey registration |
+| POST | `/passkeys/register/begin` | Yes + recent | Start passkey registration |
 | POST | `/passkeys/register/complete` | Yes | Finish registration |
 | POST | `/passkeys/authenticate/begin` | No | Start authentication |
 | POST | `/passkeys/authenticate/complete` | No | Finish authentication, returns JWT tokens |
@@ -85,6 +85,8 @@ All routes are under the auth prefix (default `/api/v1/auth`):
 Registration adds a new passkey to an existing authenticated user.
 
 **Step 1:** Call the begin endpoint. The server generates WebAuthn creation options and stores a challenge in the challenge store.
+
+A passkey is a permanent way into the account, so this step needs proof that the user is present: a session whose credentials were checked within `REAUTH_MAX_AGE_SECONDS` (5 minutes by default), or `{"current_password": "..."}` in the body. Otherwise it answers `403`; ask for the password, or have the user sign in again.
 
 ```bash
 curl -X POST http://localhost:8000/api/v1/auth/passkeys/register/begin \
@@ -98,7 +100,7 @@ Response:
   "rp": {"name": "My App", "id": "example.com"},
   "user": {"id": "...", "name": "user@example.com", "displayName": "user@example.com"},
   "challenge": "...",
-  "challenge_key": "passkey:reg:abc123...",
+  "challenge_key": "passkey:reg:<user id>:abc123...",
   "pubKeyCredParams": [...],
   "excludeCredentials": [...]
 }
@@ -113,7 +115,7 @@ curl -X POST http://localhost:8000/api/v1/auth/passkeys/register/complete \
   -H "Authorization: Bearer <access_token>" \
   -H "Content-Type: application/json" \
   -d '{
-    "challenge_key": "passkey:reg:abc123...",
+    "challenge_key": "passkey:reg:<user id>:abc123...",
     "credential": { ... },
     "device_name": "MacBook Pro"
   }'

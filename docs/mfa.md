@@ -139,7 +139,9 @@ return data;
 
 ## Turning it off
 
-Setting `MFA_ENABLED` back to false, or leaving `mfa` out of `init_app(include_routers=...)`, removes the second factor for everyone, including users who had enrolled: their stored credential is ignored and the password alone signs them in again. The routes disappear with it, so nothing is left asking for a code that cannot be answered. The credentials stay in the table, so turning it back on restores them.
+Setting `MFA_ENABLED` back to false removes the second factor for everyone, including users who had enrolled: their stored credential is ignored and the password alone signs them in again. The routes disappear with it, so nothing is left asking for a code that cannot be answered. The credentials stay in the table, so turning it back on restores them.
+
+Leaving `mfa` out of `init_app(include_routers=...)` while `MFA_ENABLED` is true raises `ValueError` at startup: enrolled users would be asked for a code with no route to send it to. If you use `bind()` and mount routers yourself, include `fullauth.mfa_router`. The library cannot see your routes there, so it logs a warning the first time sign-in asks for a code and that router was never used.
 
 !!! warning "The pending token needs the blacklist"
     `/mfa/verify` burns the token it accepts by blacklisting it. With

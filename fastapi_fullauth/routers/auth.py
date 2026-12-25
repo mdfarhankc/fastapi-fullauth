@@ -9,13 +9,13 @@ from pydantic import BaseModel, ValidationError
 from fastapi_fullauth.core.crypto import ahash_password
 from fastapi_fullauth.dependencies.current_user import _extract_optional_token, get_fullauth
 from fastapi_fullauth.exceptions import (
-    CREDENTIALS_EXCEPTION,
-    USER_EXISTS_EXCEPTION,
     AccountLockedError,
     AuthenticationError,
     InvalidPasswordError,
     TokenError,
     UserAlreadyExistsError,
+    credentials_error,
+    user_exists_error,
 )
 from fastapi_fullauth.flows import mfa as mfa_flow
 from fastapi_fullauth.flows.login import authenticate_password
@@ -100,7 +100,7 @@ def create_auth_router(
             raise HTTPException(status_code=422, detail=str(e))
         except UserAlreadyExistsError:
             if not anti_enum:
-                raise USER_EXISTS_EXCEPTION
+                raise user_exists_error()
             # A new account pays for a password hash; without the same work here
             # the response time reveals that the email is already registered.
             try:
@@ -164,7 +164,7 @@ def create_auth_router(
                 max_password_length=fullauth.config.PASSWORD_MAX_LENGTH,
             )
         except (AccountLockedError, AuthenticationError):
-            raise CREDENTIALS_EXCEPTION
+            raise credentials_error()
 
         user = authenticated
 
@@ -172,6 +172,7 @@ def create_auth_router(
         # factor: hand back a short-lived token that buys the right to submit a
         # code and nothing else, never a session.
         if fullauth.mfa_in_effect and await mfa_flow.is_enabled(fullauth.adapter, user.id):
+            fullauth.warn_if_mfa_unanswerable()
             pending = fullauth.token_engine.create_access_token(
                 user_id=str(user.id),
                 extra={"purpose": PENDING_PURPOSE},
@@ -221,7 +222,7 @@ def create_auth_router(
             request, fullauth, data.refresh_token if data else None
         )
         if refresh_token is None:
-            raise CREDENTIALS_EXCEPTION
+            raise credentials_error()
 
         user_agent, ip_address = request_session_metadata(
             request, fullauth.config.TRUSTED_PROXY_HEADERS, fullauth.config.TRUSTED_PROXY_COUNT
@@ -237,7 +238,7 @@ def create_auth_router(
                 ip_address=ip_address,
             )
         except (TokenError, AuthenticationError):
-            raise CREDENTIALS_EXCEPTION
+            raise credentials_error()
 
         return await write_tokens(response, fullauth, tokens)
 
@@ -302,10 +303,11 @@ async def _session_payload(fullauth: "FullAuth", token: str | None) -> TokenPayl
 
 
 def _credentials_error() -> JSONResponse:
+    error = credentials_error()
     return JSONResponse(
-        {"detail": CREDENTIALS_EXCEPTION.detail},
-        status_code=CREDENTIALS_EXCEPTION.status_code,
-        headers=CREDENTIALS_EXCEPTION.headers,
+        {"detail": error.detail},
+        status_code=error.status_code,
+        headers=error.headers,
     )
 
 

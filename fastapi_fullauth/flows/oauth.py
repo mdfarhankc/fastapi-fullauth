@@ -5,7 +5,12 @@ import logging
 import secrets
 from typing import Any, cast
 
-from fastapi_fullauth.adapters.base import AbstractUserAdapter, OAuthAdapterMixin
+from fastapi_fullauth.adapters.base import (
+    AbstractUserAdapter,
+    MFAAdapterMixin,
+    OAuthAdapterMixin,
+    PasskeyAdapterMixin,
+)
 from fastapi_fullauth.core.tokens import TokenEngine
 from fastapi_fullauth.exceptions import (
     OAuthAccountAlreadyLinkedError,
@@ -13,7 +18,8 @@ from fastapi_fullauth.exceptions import (
     OAuthProviderError,
     UserAlreadyExistsError,
 )
-from fastapi_fullauth.flows.tokens import issue_token_pair
+from fastapi_fullauth.flows.sessions import revoke_user_session_tokens
+from fastapi_fullauth.flows.tokens import ClaimsProvider, issue_token_pair
 from fastapi_fullauth.oauth.base import OAuthProvider
 from fastapi_fullauth.types import (
     OAuthAccount,
@@ -272,13 +278,54 @@ async def _ensure_provider_not_linked(
             )
 
 
+async def _reclaim_unverified_account(
+    adapter: AbstractUserAdapter,
+    token_engine: TokenEngine | None,
+    user: UserSchema,
+) -> UserSchema:
+    """Remove every credential on ``user``, then mark its email verified.
+
+    Someone else may have registered the address in advance and be waiting for its
+    owner to arrive. Whatever they set up has to stop working before the owner is
+    let in, and the account is marked verified last so an interrupted attempt is
+    simply repeated by the next sign-in.
+    """
+    await adapter.clear_password(user.id)
+    if token_engine is not None:
+        await revoke_user_session_tokens(adapter, token_engine, user.id)
+    await adapter.revoke_all_user_refresh_tokens(user.id)
+
+    if adapter.supports_feature("passkey"):
+        passkey_adapter = cast("PasskeyAdapterMixin", adapter)
+        for passkey in await passkey_adapter.get_user_passkeys(user.id):
+            await passkey_adapter.delete_passkey(passkey.id)
+    if adapter.supports_feature("mfa"):
+        await cast("MFAAdapterMixin", adapter).delete_mfa(user.id)
+
+    oauth_adapter = cast("OAuthAdapterMixin", adapter)
+    for account in await oauth_adapter.get_user_oauth_accounts(user.id):
+        await oauth_adapter.delete_oauth_account(account.provider, account.provider_user_id)
+
+    await adapter.set_user_verified(user.id)
+    logger.warning(
+        "oauth auto-link reset the credentials of an unverified account: user_id=%s", user.id
+    )
+    return user.model_copy(update={"is_verified": True})
+
+
 async def link_or_create_user(
     adapter: AbstractUserAdapter,
     info: OAuthUserInfo,
     provider_tokens: dict[str, Any],
     auto_link_by_email: bool = True,
+    *,
+    token_engine: TokenEngine | None = None,
 ) -> tuple[UserSchema, bool]:
     """Link OAuth account to existing user or create a new one.
+
+    Linking by email to an account that never verified its address first removes
+    every credential already on it, since anyone could have registered it. Pass
+    ``token_engine`` so the access tokens of its sessions are revoked too.
 
     Returns the user and whether a new account was created.
     """
@@ -326,6 +373,10 @@ async def link_or_create_user(
                     f"then link your {info.provider} account."
                 )
             _ensure_active(existing)
+            if not existing.is_verified:
+                # The provider vouches for this person; nothing vouches for
+                # whoever registered the address first.
+                existing = await _reclaim_unverified_account(adapter, token_engine, existing)
             await _ensure_provider_not_linked(oauth_adapter, existing, info)
             user = existing
 
@@ -381,10 +432,16 @@ async def issue_oauth_tokens(
     *,
     user_agent: str | None = None,
     ip_address: str | None = None,
+    extra_claims_provider: ClaimsProvider | None = None,
 ) -> TokenPair:
     """Issue JWT token pair for an OAuth-authenticated user."""
     return await issue_token_pair(
-        adapter, token_engine, user, user_agent=user_agent, ip_address=ip_address
+        adapter,
+        token_engine,
+        user,
+        extra_claims=await extra_claims_provider(user) if extra_claims_provider else None,
+        user_agent=user_agent,
+        ip_address=ip_address,
     )
 
 
@@ -400,6 +457,7 @@ async def oauth_callback(
     ip_address: str | None = None,
     *,
     binding: str,
+    extra_claims_provider: ClaimsProvider | None = None,
 ) -> tuple[TokenPair, UserSchema, bool, OAuthUserInfo]:
     """Full OAuth callback flow. Delegates to smaller functions."""
     provider_tokens, info = await exchange_oauth_code(
@@ -407,7 +465,7 @@ async def oauth_callback(
     )
 
     user, is_new_user = await link_or_create_user(
-        adapter, info, provider_tokens, auto_link_by_email
+        adapter, info, provider_tokens, auto_link_by_email, token_engine=token_engine
     )
 
     # Parity with the password (login.py) and passkey flows: a deactivated user
@@ -422,7 +480,12 @@ async def oauth_callback(
         logger.info("OAuth login: provider=%s, user_id=%s", info.provider, user.id)
 
     token_pair = await issue_oauth_tokens(
-        adapter, token_engine, user, user_agent=user_agent, ip_address=ip_address
+        adapter,
+        token_engine,
+        user,
+        user_agent=user_agent,
+        ip_address=ip_address,
+        extra_claims_provider=extra_claims_provider,
     )
 
     return token_pair, user, is_new_user, info

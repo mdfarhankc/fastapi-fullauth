@@ -42,7 +42,7 @@ The mixin sub-packages use lazy `__getattr__` so `from fastapi_fullauth.models.s
 fullauth.init_app(app, include_routers=["auth", "profile", "verify"])
 ```
 
-`include_routers=None` (default) registers every available router. Valid names: `"auth"`, `"profile"`, `"verify"`, `"admin"`, `"oauth"`, `"passkey"`. Unknown names raise `ValueError` at init.
+`include_routers=None` (default) registers every available router. Valid names: `"auth"`, `"profile"`, `"verify"`, `"admin"`, `"oauth"`, `"passkey"`, `"sessions"`, `"mfa"`. Unknown names raise `ValueError` at init, and so does leaving out `"mfa"` while `MFA_ENABLED` is true.
 
 On top of that, routers auto-skip when your adapter doesn't implement the matching mixin:
 

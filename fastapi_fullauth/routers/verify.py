@@ -5,10 +5,10 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 
 from fastapi_fullauth.dependencies.current_user import CurrentUser, get_fullauth
 from fastapi_fullauth.exceptions import (
-    CREDENTIALS_EXCEPTION,
     InvalidPasswordError,
     TokenError,
     UserNotFoundError,
+    credentials_error,
 )
 from fastapi_fullauth.flows.email_verify import create_email_verification_token, verify_email
 from fastapi_fullauth.flows.password_reset import request_password_reset, reset_password
@@ -74,7 +74,7 @@ def create_verify_router(
             user = await verify_email(fullauth.adapter, fullauth.token_engine, data.token)
         except (TokenError, UserNotFoundError):
             # A token for a deleted account is answered like any invalid token.
-            raise CREDENTIALS_EXCEPTION
+            raise credentials_error()
 
         if user:
             await fullauth.hooks.emit("after_email_verify", user=user)
@@ -131,7 +131,7 @@ def create_verify_router(
         except InvalidPasswordError as e:
             raise HTTPException(status_code=422, detail=str(e))
         except (TokenError, UserNotFoundError):
-            raise CREDENTIALS_EXCEPTION
+            raise credentials_error()
 
         if user:
             await fullauth.hooks.emit("after_password_reset", user=user)
