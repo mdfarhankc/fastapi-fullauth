@@ -29,22 +29,23 @@ async def _get_dummy_hash(algorithm: Literal["argon2id", "bcrypt"] = "argon2id")
     return _DUMMY_HASHES[algorithm]
 
 
-async def login(
+async def authenticate_password(
     adapter: AbstractUserAdapter,
-    token_engine: TokenEngine,
     identifier: str,
     password: str,
     login_field: str = "email",
     lockout: LockoutManager | None = None,
-    extra_claims: dict[str, Any] | None = None,
-    extra_claims_provider: ClaimsProvider | None = None,
     user: UserSchema | None = None,
     hash_algorithm: Literal["argon2id", "bcrypt"] = "argon2id",
     prevent_timing_attacks: bool = False,
-    user_agent: str | None = None,
-    ip_address: str | None = None,
     max_password_length: int = 0,
-) -> TokenPair:
+) -> UserSchema:
+    """Verify a password and return the user, raising on any failure.
+
+    Separate from `login` so a caller that has to decide something before a
+    session may exist, such as whether a second factor is required, can check
+    the password without a token pair being minted and persisted first.
+    """
     # Adapters normalise emails before lookup; key the lockout on the same value
     # so case or whitespace variants of one address share a single counter.
     lockout_key = normalize_email(identifier) if login_field == "email" else identifier
@@ -98,6 +99,38 @@ async def login(
 
     if lockout:
         await lockout.clear(lockout_key)
+
+    logger.info("Password accepted: user_id=%s", user.id)
+    return user
+
+
+async def login(
+    adapter: AbstractUserAdapter,
+    token_engine: TokenEngine,
+    identifier: str,
+    password: str,
+    login_field: str = "email",
+    lockout: LockoutManager | None = None,
+    extra_claims: dict[str, Any] | None = None,
+    extra_claims_provider: ClaimsProvider | None = None,
+    user: UserSchema | None = None,
+    hash_algorithm: Literal["argon2id", "bcrypt"] = "argon2id",
+    prevent_timing_attacks: bool = False,
+    user_agent: str | None = None,
+    ip_address: str | None = None,
+    max_password_length: int = 0,
+) -> TokenPair:
+    user = await authenticate_password(
+        adapter,
+        identifier,
+        password,
+        login_field=login_field,
+        lockout=lockout,
+        user=user,
+        hash_algorithm=hash_algorithm,
+        prevent_timing_attacks=prevent_timing_attacks,
+        max_password_length=max_password_length,
+    )
 
     # Only now that authentication succeeded: the app's claims hook must not
     # run (or hit its own services) for failed or probing login attempts.

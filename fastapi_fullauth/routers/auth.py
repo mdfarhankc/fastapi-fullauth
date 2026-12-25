@@ -18,10 +18,11 @@ from fastapi_fullauth.exceptions import (
     UserAlreadyExistsError,
 )
 from fastapi_fullauth.flows import mfa as mfa_flow
-from fastapi_fullauth.flows.login import login
+from fastapi_fullauth.flows.login import authenticate_password
 from fastapi_fullauth.flows.logout import logout, logout_with_refresh_token
 from fastapi_fullauth.flows.refresh import refresh
 from fastapi_fullauth.flows.register import register
+from fastapi_fullauth.flows.tokens import issue_token_pair
 from fastapi_fullauth.routers._schemas import (
     LoginResponse,
     LogoutRequest,
@@ -147,29 +148,30 @@ def create_auth_router(
             request, fullauth.config.TRUSTED_PROXY_HEADERS, fullauth.config.TRUSTED_PROXY_COUNT
         )
 
+        # Authentication and token issue are two steps so that an account with
+        # a second factor never has a session minted for a sign-in that has not
+        # finished: an abandoned one would leave a live refresh token behind.
         try:
-            tokens = await login(
-                adapter=fullauth.adapter,
-                token_engine=fullauth.token_engine,
-                identifier=identifier,
-                password=password,
+            authenticated = await authenticate_password(
+                fullauth.adapter,
+                identifier,
+                password,
                 login_field=login_field,
                 lockout=fullauth.lockout,
-                extra_claims_provider=fullauth.get_custom_claims,
                 user=user,
                 hash_algorithm=fullauth.config.PASSWORD_HASH_ALGORITHM,
                 prevent_timing_attacks=fullauth.config.PREVENT_LOGIN_TIMING_ATTACKS,
                 max_password_length=fullauth.config.PASSWORD_MAX_LENGTH,
-                user_agent=user_agent,
-                ip_address=ip_address,
             )
         except (AccountLockedError, AuthenticationError):
             raise CREDENTIALS_EXCEPTION
 
+        user = authenticated
+
         # A correct password is only the first step for an account with a second
         # factor: hand back a short-lived token that buys the right to submit a
         # code and nothing else, never a session.
-        if user is not None and await mfa_flow.is_enabled(fullauth.adapter, user.id):
+        if fullauth.mfa_in_effect and await mfa_flow.is_enabled(fullauth.adapter, user.id):
             pending = fullauth.token_engine.create_access_token(
                 user_id=str(user.id),
                 extra={"purpose": PENDING_PURPOSE},
@@ -178,6 +180,14 @@ def create_auth_router(
             response.status_code = 202
             return MFARequiredResponse(mfa_token=pending)
 
+        tokens = await issue_token_pair(
+            fullauth.adapter,
+            fullauth.token_engine,
+            user,
+            extra_claims=await fullauth.get_custom_claims(user),
+            user_agent=user_agent,
+            ip_address=ip_address,
+        )
         tokens = await write_tokens(response, fullauth, tokens)
 
         await fullauth.hooks.emit("after_login", user=user)

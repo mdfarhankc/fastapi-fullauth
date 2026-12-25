@@ -95,6 +95,7 @@ class FullAuth(Generic[UserSchemaType, CreateUserSchemaType]):
         self._oauth_router: APIRouter | None = None
         self._passkey_router: APIRouter | None = None
         self._mfa_router: APIRouter | None = None
+        self._mfa_excluded = False
         self._sessions_router: APIRouter | None = None
         self._router: APIRouter | None = None
 
@@ -139,6 +140,16 @@ class FullAuth(Generic[UserSchemaType, CreateUserSchemaType]):
                 "PASSKEY_ENABLED is set but the adapter cannot serve passkeys "
                 "(missing PasskeyAdapterMixin or passkey_model); passkey routes "
                 "will not be registered.",
+                UserWarning,
+                stacklevel=3,
+            )
+        if self.config.MFA_ENABLED and not self.config.BLACKLIST_ENABLED:
+            warnings.warn(
+                "MFA is enabled but BLACKLIST_ENABLED is false, so the token "
+                "handed out between a correct password and a valid code cannot be "
+                "burned once it is spent; it stays usable for the whole of "
+                "MFA_PENDING_EXPIRE_SECONDS. Enable the blacklist to make that "
+                "token single-use.",
                 UserWarning,
                 stacklevel=3,
             )
@@ -377,6 +388,20 @@ class FullAuth(Generic[UserSchemaType, CreateUserSchemaType]):
         return self._passkey_router
 
     @property
+    def mfa_in_effect(self) -> bool:
+        """Whether a second factor is actually enforceable for this app.
+
+        The sign-in gate and the router mount must agree. If they do not, a
+        user with a confirmed factor is asked for a code by one and has no
+        route to answer it from the other, which locks them out for good.
+        """
+        return (
+            self.config.MFA_ENABLED
+            and self.adapter.supports_feature("mfa")
+            and not self._mfa_excluded
+        )
+
+    @property
     def mfa_router(self) -> APIRouter | None:
         if not self.config.MFA_ENABLED:
             return None
@@ -386,7 +411,6 @@ class FullAuth(Generic[UserSchemaType, CreateUserSchemaType]):
             self._mfa_router = create_mfa_router(
                 user_schema=self.adapter._user_schema,
                 login_response_schema=self.login_response_schema,
-                message_response_schema=self.message_response_schema,
             )
         return self._mfa_router
 
@@ -436,11 +460,7 @@ class FullAuth(Generic[UserSchemaType, CreateUserSchemaType]):
             router.include_router(self.passkey_router)
         if "sessions" not in exclude and self.adapter.supports_feature("session"):
             router.include_router(self.sessions_router)
-        if (
-            "mfa" not in exclude
-            and self.adapter.supports_feature("mfa")
-            and self.mfa_router is not None
-        ):
+        if "mfa" not in exclude and self.mfa_in_effect and self.mfa_router is not None:
             router.include_router(self.mfa_router)
         return router
 
@@ -517,4 +537,5 @@ class FullAuth(Generic[UserSchemaType, CreateUserSchemaType]):
             app.include_router(self.router)
         else:
             exclude: set[str] = {n for n in self._ROUTER_NAMES if n not in mounted}
+            self._mfa_excluded = "mfa" in exclude
             app.include_router(self._build_router(exclude=exclude))

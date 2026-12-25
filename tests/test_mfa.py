@@ -373,3 +373,144 @@ async def test_an_unconfirmed_credential_never_verifies(adapter):
 
     with pytest.raises(AuthenticationError):
         await verify_code(adapter, user.id, pyotp.TOTP(secret).now())
+
+
+# ── Regressions found reviewing 0.18.0 ───────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_an_unfinished_sign_in_leaves_no_session(mfa_client):
+    """A 202 is not a sign-in. Minting the pair before checking for a second
+    factor left a live refresh token behind for every abandoned attempt, so
+    anyone with the password could grow the victim's session list at will."""
+    headers = await _register_and_login(mfa_client)
+    await _enable_mfa(mfa_client, headers)
+
+    listing = await mfa_client.get("/api/v1/auth/sessions", headers=headers)
+    assert listing.status_code == 200, "sessions must be readable or this measures nothing"
+    before = len(listing.json())
+
+    for _ in range(3):
+        r = await mfa_client.post(
+            "/api/v1/auth/login", json={"email": "mfa@test.com", "password": PASSWORD}
+        )
+        assert r.status_code == 202
+
+    listing = await mfa_client.get("/api/v1/auth/sessions", headers=headers)
+    assert listing.status_code == 200
+    after = len(listing.json())
+    assert after == before, f"{after - before} refresh token(s) left behind by unfinished sign-ins"
+
+
+@pytest.mark.asyncio
+async def test_turning_mfa_off_does_not_strand_enrolled_users(mfa_app, adapter, mfa_config):
+    """The sign-in gate and the router mount have to agree. When they did not,
+    disabling MFA left every enrolled user asked for a code with no route to
+    answer it, which is a permanent lockout."""
+    transport = ASGITransport(app=mfa_app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        headers = await _register_and_login(client)
+        await _enable_mfa(client, headers)
+
+    off = FastAPI()
+    FullAuth(
+        config=FullAuthConfig(
+            SECRET_KEY=SECRET,
+            PREVENT_REGISTRATION_ENUMERATION=False,
+            PREVENT_LOGIN_TIMING_ATTACKS=False,
+        ),
+        adapter=adapter,
+    ).init_app(off)
+
+    async with AsyncClient(transport=ASGITransport(app=off), base_url="http://test") as client:
+        r = await client.post(
+            "/api/v1/auth/login", json={"email": "mfa@test.com", "password": PASSWORD}
+        )
+        assert r.status_code == 200
+        assert "access_token" in r.json()
+
+
+@pytest.mark.asyncio
+async def test_a_non_ascii_code_is_refused_not_a_crash(mfa_client):
+    """hmac.compare_digest raises TypeError on non-ASCII, which left the route
+    as a 500 and skipped counting the failure."""
+    headers = await _register_and_login(mfa_client)
+    secret, _ = await _enable_mfa(mfa_client, headers)
+
+    pending = (
+        await mfa_client.post(
+            "/api/v1/auth/login", json={"email": "mfa@test.com", "password": PASSWORD}
+        )
+    ).json()["mfa_token"]
+
+    r = await mfa_client.post(
+        "/api/v1/auth/mfa/verify", json={"mfa_token": pending, "code": "12345\u00e9"}
+    )
+    assert r.status_code == 401
+
+    # And the same input at confirm, which is reached with a session.
+    r = await mfa_client.post(
+        "/api/v1/auth/mfa/confirm",
+        json={"code": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9"},
+        headers=headers,
+    )
+    assert r.status_code in (400, 401)
+
+
+@pytest.mark.asyncio
+async def test_a_spaced_code_confirms(mfa_client):
+    """Authenticators display codes as `123 456`. Verify accepted that form and
+    confirm did not, so the same digits worked in one place and not the other."""
+    headers = await _register_and_login(mfa_client)
+    r = await mfa_client.post("/api/v1/auth/mfa/enroll", headers=headers)
+    secret = r.json()["secret"]
+    code = pyotp.TOTP(secret).now()
+
+    r = await mfa_client.post(
+        "/api/v1/auth/mfa/confirm", json={"code": f"{code[:3]} {code[3:]}"}, headers=headers
+    )
+    assert r.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_a_recovery_code_is_accepted_in_any_case(mfa_client):
+    """Codes are issued lowercase and get retyped from paper, often by a
+    keyboard that capitalises. This is the path for someone who has already
+    lost their authenticator, so it should not fail on case."""
+    headers = await _register_and_login(mfa_client)
+    _, codes = await _enable_mfa(mfa_client, headers)
+
+    pending = (
+        await mfa_client.post(
+            "/api/v1/auth/login", json={"email": "mfa@test.com", "password": PASSWORD}
+        )
+    ).json()["mfa_token"]
+
+    r = await mfa_client.post(
+        "/api/v1/auth/mfa/verify", json={"mfa_token": pending, "code": codes[0].upper()}
+    )
+    assert r.status_code == 200
+
+
+def test_recovery_codes_carry_enough_entropy():
+    """Each code is a full bypass of the second factor, and they are stored
+    behind a single unsalted digest, so the entropy is the whole defence."""
+    from fastapi_fullauth.flows.mfa import generate_recovery_codes
+
+    codes, hashes = generate_recovery_codes()
+    assert len(codes) == len(set(codes)) == 10
+    for code in codes:
+        hex_chars = code.replace("-", "")
+        assert len(hex_chars) >= 20, f"{code} carries only {len(hex_chars) * 4} bits"
+    assert len(set(hashes)) == 10
+
+
+@pytest.mark.asyncio
+async def test_mfa_without_the_blacklist_warns(adapter):
+    """The pending token is burned by blacklisting it, so without a blacklist
+    the documented single-use guarantee quietly does not hold."""
+    with pytest.warns(UserWarning, match="BLACKLIST_ENABLED is false"):
+        FullAuth(
+            config=FullAuthConfig(SECRET_KEY=SECRET, MFA_ISSUER="Acme", BLACKLIST_ENABLED=False),
+            adapter=adapter,
+        )

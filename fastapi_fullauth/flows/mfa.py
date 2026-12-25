@@ -35,6 +35,8 @@ DRIFT_STEPS = 1
 TIME_STEP_SECONDS = 30
 
 RECOVERY_CODE_COUNT = 10
+# Five groups of two bytes: 80 bits per code, each of which is a full bypass.
+RECOVERY_CODE_GROUPS = 5
 
 
 def generate_secret() -> str:
@@ -51,18 +53,37 @@ def provisioning_uri(secret: str, account_name: str, issuer: str) -> str:
 
 
 def _hash_recovery_code(code: str) -> str:
-    """Recovery codes are high-entropy, so an unsalted digest is enough.
+    """Hash a recovery code for storage.
 
-    They are stored hashed for the same reason refresh tokens are: a database
-    leak must not hand over a working way in.
+    Unsalted SHA-256, which is only defensible because the codes carry 80 bits
+    of entropy: brute-forcing one digest is not worth it, and a shared salt
+    would not help since each code is already unique. They are stored hashed
+    for the same reason refresh tokens are: a database leak must not hand over
+    a working way in.
     """
     return hashlib.sha256(code.encode()).hexdigest()
 
 
 def generate_recovery_codes(count: int = RECOVERY_CODE_COUNT) -> tuple[list[str], list[str]]:
     """Return the plaintext codes to show once, and the digests to store."""
-    codes = ["-".join(secrets.token_hex(2) for _ in range(3)) for _ in range(count)]
+    codes = [
+        "-".join(secrets.token_hex(2) for _ in range(RECOVERY_CODE_GROUPS)) for _ in range(count)
+    ]
     return codes, [_hash_recovery_code(code) for code in codes]
+
+
+def _normalise_code(code: str) -> str:
+    """Clean up what a user typed, and reject what cannot be compared.
+
+    Authenticator apps display codes as ``123 456`` and recovery codes are
+    issued in lowercase, so spaces and case must not decide a sign-in.
+    ``hmac.compare_digest`` raises ``TypeError`` on non-ASCII text, which would
+    otherwise leave the route as a 500 and skip counting the failure.
+    """
+    normalised = code.strip().replace(" ", "").lower()
+    if not normalised.isascii():
+        raise AuthenticationError("Invalid code")
+    return normalised
 
 
 def _counter_for(at: datetime) -> int:
@@ -124,7 +145,7 @@ async def confirm_enrollment(
     if credential.is_confirmed:
         raise AuthenticationError("Two-factor authentication is already enabled")
 
-    counter = _matching_counter(credential.secret, code)
+    counter = _matching_counter(credential.secret, _normalise_code(code))
     if counter is None:
         logger.warning("MFA enrolment confirmation failed: user_id=%s", user.id)
         raise AuthenticationError("Invalid code")
@@ -152,7 +173,7 @@ async def verify_code(
     if credential is None or not credential.is_confirmed:
         raise AuthenticationError("Invalid code")
 
-    normalised = code.strip().replace(" ", "")
+    normalised = _normalise_code(code)
 
     counter = _matching_counter(credential.secret, normalised)
     if counter is not None:

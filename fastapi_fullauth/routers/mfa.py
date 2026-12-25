@@ -13,7 +13,7 @@ from fastapi_fullauth.dependencies.current_user import (
 from fastapi_fullauth.exceptions import AuthenticationError
 from fastapi_fullauth.flows import mfa as mfa_flow
 from fastapi_fullauth.flows.reauth import verify_recent_auth
-from fastapi_fullauth.routers._schemas import LoginResponse, MessageResponse
+from fastapi_fullauth.routers._schemas import LoginResponse
 from fastapi_fullauth.types import TokenPair, TokenPayload, UserSchema, UserSchemaType
 
 logger = logging.getLogger("fastapi_fullauth.routers.mfa")
@@ -96,7 +96,6 @@ class EnrollRequest(BaseModel):
 def create_mfa_router(
     user_schema: type[UserSchemaType] = UserSchema,  # type: ignore[assignment]
     login_response_schema: type[LoginResponse] = LoginResponse,
-    message_response_schema: type[MessageResponse] = MessageResponse,
 ) -> APIRouter:
     from fastapi_fullauth.routers._schemas import build_login_response_model
 

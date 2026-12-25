@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.18.1
+
+### Fixed
+
+- **An abandoned two-factor sign-in left a live session behind.** `/auth/login` minted and stored a refresh token before checking whether the account had a second factor, then returned `202` and dropped the pair without revoking it. Anyone who knew the password but not the code could grow the victim's session list, and the refresh token table, one row per attempt. Authentication and token issue are now two steps, and nothing is minted until the second factor has passed. If you call `flows.login` directly its behaviour is unchanged; the new `flows.authenticate_password` is the half that only checks the password.
+- **Turning MFA off locked out everyone who had enrolled.** The sign-in gate consulted only the adapter while the routes were mounted on `MFA_ENABLED`, so with MFA disabled a password sign-in still answered `202` and `/auth/mfa/verify` answered `404`, with no way through and no documented recovery. Both now use one predicate, so disabling MFA returns enrolled users to password-only sign-in.
+- **A code containing non-ASCII characters returned 500 and was not counted as a failure.** `hmac.compare_digest` raises `TypeError` on non-ASCII text, which escaped the route's handler and skipped the lockout counter. Such input is now refused as an invalid code like any other.
+- **Deleting a user could leave the second factor behind,** a row holding the plaintext TOTP secret and the recovery-code digests, for good. Beanie never removed it, since MongoDB has no cascade. The SQL adapters left it to `ON DELETE CASCADE`, which SQLite does not apply unless foreign keys are switched on, so on that backend it was orphaned too. Both now delete it explicitly. Note that the SQL adapters still rely on the database to cascade the other child rows, so a SQLite deployment can orphan refresh tokens, passkeys and OAuth accounts; that is unchanged here and worth switching `PRAGMA foreign_keys=ON` for.
+- **A code copied with the space an authenticator displays was refused at `/auth/mfa/confirm`** while the identical input worked at `/auth/mfa/verify`. Both normalise the same way now, and recovery codes are matched without regard to case, since they are retyped from paper on the one path meant for a user who has lost their authenticator.
+
+### Changed
+
+- **Recovery codes now carry 80 bits instead of 48** (five groups rather than three). They are stored behind a single unsalted SHA-256, and each one is a full bypass of the second factor, so the entropy is the whole defence. Codes issued before this release keep working.
+- **A warning at startup when MFA is enabled without the token blacklist,** since `/auth/mfa/verify` cannot burn the pending token without it and the single-use guarantee quietly does not hold.
+
 ## 0.18.0
 
 ### Added

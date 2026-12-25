@@ -670,3 +670,15 @@ class AdapterConformance:
 
         stored = await adapter.get_mfa(user.id)
         assert stored.recovery_codes == ["hash-b"]
+
+    async def test_deleting_a_user_removes_the_second_factor(self, adapter, make_user):
+        """The TOTP secret is stored in plaintext, so an orphaned row outlives
+        the account holding a working second factor for a user who is gone."""
+        from fastapi_fullauth.types import MFACredential
+
+        user = await make_user("mfa-delete@test.com")
+        await adapter.store_mfa(MFACredential(user_id=user.id, secret="S"))
+        await adapter.confirm_mfa(user.id, ["hash-a"])
+
+        await adapter.delete_user(user.id)
+        assert await adapter.get_mfa(user.id) is None
