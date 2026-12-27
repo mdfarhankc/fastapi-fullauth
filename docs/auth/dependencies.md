@@ -51,12 +51,14 @@ Authenticated user with `is_superuser=True`. Returns `403 Forbidden` if the user
 The decoded access-token `TokenPayload` for the request, without a database lookup. It reads the token from the `Authorization` header or a cookie backend and validates it (expiry, blacklist, signature, purpose). Use it when you only need token data - your [custom claims](custom-claims.md) live in `payload.extra`:
 
 ```python
+from typing import Annotated
+
 from fastapi import Depends
 from fastapi_fullauth.dependencies import current_token_payload
 from fastapi_fullauth.types import TokenPayload
 
 @app.get("/tenant")
-async def tenant(payload: TokenPayload = Depends(current_token_payload)):
+async def tenant(payload: Annotated[TokenPayload, Depends(current_token_payload)]):
     return {"tenant_id": payload.extra.get("tenant_id")}
 ```
 
@@ -181,13 +183,16 @@ You can write your own dependency functions for full control over the auth flow.
 `get_fullauth` is a FastAPI dependency that returns the `FullAuth` instance from `app.state`. It gives you access to the adapter, token engine, config, and everything else:
 
 ```python
+from typing import Annotated
+
 from fastapi import Depends
+from fastapi_fullauth import FullAuth
 from fastapi_fullauth.dependencies import current_token_payload, get_fullauth
 from fastapi_fullauth.types import TokenPayload
 
 async def my_current_user(
-    fullauth=Depends(get_fullauth),
-    payload: TokenPayload = Depends(current_token_payload),
+    fullauth: Annotated[FullAuth, Depends(get_fullauth)],
+    payload: Annotated[TokenPayload, Depends(current_token_payload)],
 ):
     # parse_user_id converts the subject to your schema's key type (UUID, int, or str)
     user = await fullauth.adapter.get_user_by_id(fullauth.adapter.parse_user_id(payload.sub))

@@ -1,9 +1,8 @@
 import logging
-from typing import TYPE_CHECKING
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 
-from fastapi_fullauth.dependencies.current_user import CurrentUser, get_fullauth
+from fastapi_fullauth.dependencies.current_user import CurrentUser, FullAuthDep
 from fastapi_fullauth.exceptions import (
     InvalidPasswordError,
     TokenError,
@@ -21,9 +20,6 @@ from fastapi_fullauth.routers._schemas import (
 
 logger = logging.getLogger("fastapi_fullauth.routers")
 
-if TYPE_CHECKING:
-    from fastapi_fullauth.fullauth import FullAuth
-
 
 def create_verify_router(
     message_response_schema: type[MessageResponse] = MessageResponse,
@@ -40,7 +36,7 @@ def create_verify_router(
         user: CurrentUser,
         request: Request,
         background_tasks: BackgroundTasks,
-        fullauth: "FullAuth" = Depends(get_fullauth),
+        fullauth: FullAuthDep,
     ) -> MessageResponse:
         await fullauth.enforce_rate_limit(request, "password-reset")
 
@@ -66,7 +62,7 @@ def create_verify_router(
     async def verify_email_confirm_route(
         data: VerifyEmailRequest,
         request: Request,
-        fullauth: "FullAuth" = Depends(get_fullauth),
+        fullauth: FullAuthDep,
     ) -> MessageResponse:
         await fullauth.enforce_rate_limit(request, "password-reset")
 
@@ -91,7 +87,7 @@ def create_verify_router(
         data: PasswordResetRequest,
         request: Request,
         background_tasks: BackgroundTasks,
-        fullauth: "FullAuth" = Depends(get_fullauth),
+        fullauth: FullAuthDep,
     ) -> MessageResponse:
         await fullauth.enforce_rate_limit(request, "password-reset")
 
@@ -115,7 +111,7 @@ def create_verify_router(
     async def password_reset_confirm_route(
         data: PasswordResetConfirm,
         request: Request,
-        fullauth: "FullAuth" = Depends(get_fullauth),
+        fullauth: FullAuthDep,
     ) -> MessageResponse:
         await fullauth.enforce_rate_limit(request, "password-reset")
 

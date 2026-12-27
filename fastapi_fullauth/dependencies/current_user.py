@@ -26,10 +26,13 @@ def get_fullauth(request: Request) -> "FullAuth":
     return fullauth
 
 
+FullAuthDep = Annotated["FullAuth", Depends(get_fullauth)]
+
+
 async def _extract_optional_token(
     request: Request,
-    fullauth: "FullAuth" = Depends(get_fullauth),
-    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
+    fullauth: FullAuthDep,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)],
 ) -> str | None:
     if credentials is not None:
         return credentials.credentials
@@ -41,15 +44,21 @@ async def _extract_optional_token(
     return None
 
 
-async def _extract_token(token: str | None = Depends(_extract_optional_token)) -> str:
+OptionalTokenDep = Annotated[str | None, Depends(_extract_optional_token)]
+
+
+async def _extract_token(token: OptionalTokenDep) -> str:
     if token is None:
         raise credentials_error()
     return token
 
 
+TokenDep = Annotated[str, Depends(_extract_token)]
+
+
 async def current_token_payload(
-    fullauth: "FullAuth" = Depends(get_fullauth),
-    token: str = Depends(_extract_token),
+    fullauth: FullAuthDep,
+    token: TokenDep,
 ) -> TokenPayload:
     """Decoded access-token payload for the current request.
 
@@ -73,9 +82,12 @@ async def current_token_payload(
     return payload
 
 
+TokenPayloadDep = Annotated[TokenPayload, Depends(current_token_payload)]
+
+
 async def current_user(
-    fullauth: "FullAuth" = Depends(get_fullauth),
-    payload: TokenPayload = Depends(current_token_payload),
+    fullauth: FullAuthDep,
+    payload: TokenPayloadDep,
 ) -> UserSchema:
     try:
         user_id = fullauth.adapter.parse_user_id(payload.sub)
@@ -120,7 +132,7 @@ def _typed(
     base_dependency: Callable[..., Any],
     user_schema: type[UserSchemaType],
 ) -> Callable[..., Coroutine[Any, Any, UserSchemaType]]:
-    async def _dep(user: UserSchema = Depends(base_dependency)) -> UserSchemaType:
+    async def _dep(user: Annotated[UserSchema, Depends(base_dependency)]) -> UserSchemaType:
         # The adapter returns instances of the schema it was constructed with,
         # so when the app's schema matches this is a plain (honest) narrowing.
         return cast("UserSchemaType", user)

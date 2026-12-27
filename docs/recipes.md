@@ -93,7 +93,7 @@ from fastapi_fullauth.dependencies import current_token_payload
 from fastapi_fullauth.types import TokenPayload
 
 
-async def current_tenant(payload: TokenPayload = Depends(current_token_payload)) -> str:
+async def current_tenant(payload: Annotated[TokenPayload, Depends(current_token_payload)]) -> str:
     return payload.extra["tenant_id"]
 
 

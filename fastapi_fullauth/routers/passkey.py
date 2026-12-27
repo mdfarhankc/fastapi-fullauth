@@ -1,28 +1,25 @@
 import logging
-from typing import TYPE_CHECKING, Any, cast
+from typing import Annotated, Any, cast
 from uuid import UUID
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Body, HTTPException, Request, Response
 from pydantic import BaseModel
 
 from fastapi_fullauth.adapters.base import PasskeyAdapterMixin
 from fastapi_fullauth.dependencies.current_user import (
     CurrentUser,
-    current_token_payload,
-    get_fullauth,
+    FullAuthDep,
+    TokenPayloadDep,
 )
 from fastapi_fullauth.flows.credentials import last_method_detail, remaining_login_methods
 from fastapi_fullauth.protection.challenges import ChallengeStore
 from fastapi_fullauth.routers._presence import require_presence
 from fastapi_fullauth.routers._schemas import LoginResponse, build_login_response_model
 from fastapi_fullauth.routers._transport import write_tokens
-from fastapi_fullauth.types import TokenPair, TokenPayload, UserSchema, UserSchemaType
+from fastapi_fullauth.types import TokenPair, UserSchema, UserSchemaType
 from fastapi_fullauth.utils import request_session_metadata
 
 logger = logging.getLogger("fastapi_fullauth.routers.passkey")
-
-if TYPE_CHECKING:
-    from fastapi_fullauth.fullauth import FullAuth
 
 
 class RegisterBeginRequest(BaseModel):
@@ -72,9 +69,9 @@ def create_passkey_router(
     async def register_begin(
         request: Request,
         user: CurrentUser,
-        payload: TokenPayload = Depends(current_token_payload),
-        fullauth: "FullAuth" = Depends(get_fullauth),
-        data: RegisterBeginRequest | None = Body(None),
+        payload: TokenPayloadDep,
+        fullauth: FullAuthDep,
+        data: Annotated[RegisterBeginRequest | None, Body()] = None,
     ) -> dict[str, Any]:
         from fastapi_fullauth.flows.passkey import begin_registration
 
@@ -113,7 +110,7 @@ def create_passkey_router(
     async def register_complete(
         user: CurrentUser,
         data: RegisterCompleteRequest,
-        fullauth: "FullAuth" = Depends(get_fullauth),
+        fullauth: FullAuthDep,
     ) -> PasskeyResponse:
         from fastapi_fullauth.flows.passkey import complete_registration
 
@@ -161,8 +158,8 @@ def create_passkey_router(
     )
     async def authenticate_begin(
         request: Request,
-        data: AuthenticateBeginRequest = Body(AuthenticateBeginRequest()),
-        fullauth: "FullAuth" = Depends(get_fullauth),
+        fullauth: FullAuthDep,
+        data: Annotated[AuthenticateBeginRequest, Body()] = AuthenticateBeginRequest(),
     ) -> dict[str, Any]:
         from fastapi_fullauth.flows.passkey import begin_authentication
 
@@ -204,7 +201,7 @@ def create_passkey_router(
         data: AuthenticateCompleteRequest,
         request: Request,
         response: Response,
-        fullauth: "FullAuth" = Depends(get_fullauth),
+        fullauth: FullAuthDep,
     ) -> TokenPair:
         from fastapi_fullauth.flows.passkey import complete_authentication
 
@@ -269,7 +266,7 @@ def create_passkey_router(
     )
     async def list_passkeys(
         user: CurrentUser,
-        fullauth: "FullAuth" = Depends(get_fullauth),
+        fullauth: FullAuthDep,
     ) -> list[PasskeyResponse]:
         if not isinstance(fullauth.adapter, PasskeyAdapterMixin):
             raise HTTPException(status_code=501, detail="Adapter does not support passkeys")
@@ -295,7 +292,7 @@ def create_passkey_router(
     async def delete_passkey(
         passkey_id: UUID,
         user: CurrentUser,
-        fullauth: "FullAuth" = Depends(get_fullauth),
+        fullauth: FullAuthDep,
     ) -> None:
         if not isinstance(fullauth.adapter, PasskeyAdapterMixin):
             raise HTTPException(status_code=501, detail="Adapter does not support passkeys")

@@ -1,14 +1,14 @@
 import logging
 from typing import TYPE_CHECKING, cast
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from fastapi_fullauth.adapters.base import OAuthAdapterMixin
 from fastapi_fullauth.dependencies.current_user import (
     CurrentUser,
-    current_token_payload,
-    get_fullauth,
+    FullAuthDep,
+    TokenPayloadDep,
 )
 from fastapi_fullauth.exceptions import (
     OAuthAccountAlreadyLinkedError,
@@ -102,7 +102,7 @@ def create_oauth_router(
         description="List configured OAuth providers.",
     )
     async def list_providers(
-        fullauth: "FullAuth" = Depends(get_fullauth),
+        fullauth: FullAuthDep,
     ) -> OAuthProviderListResponse:
         return OAuthProviderListResponse(providers=list(fullauth.oauth_providers.keys()))
 
@@ -115,7 +115,7 @@ def create_oauth_router(
     async def authorize(
         provider: str,
         redirect_uri: str,
-        fullauth: "FullAuth" = Depends(get_fullauth),
+        fullauth: FullAuthDep,
     ) -> OAuthAuthorizeResponse:
         oauth_provider = _require_provider(fullauth, provider)
         if redirect_uri not in oauth_provider.redirect_uris:
@@ -143,7 +143,7 @@ def create_oauth_router(
         data: OAuthCallbackRequest,
         request: Request,
         response: Response,
-        fullauth: "FullAuth" = Depends(get_fullauth),
+        fullauth: FullAuthDep,
     ) -> TokenPair:
         await fullauth.enforce_rate_limit(request, "login")
 
@@ -205,8 +205,8 @@ def create_oauth_router(
         redirect_uri: str,
         request: Request,
         user: CurrentUser,
-        payload: TokenPayload = Depends(current_token_payload),
-        fullauth: "FullAuth" = Depends(get_fullauth),
+        payload: TokenPayloadDep,
+        fullauth: FullAuthDep,
     ) -> OAuthAuthorizeResponse:
         return await _begin_link(fullauth, request, user, payload, provider, redirect_uri)
 
@@ -225,8 +225,8 @@ def create_oauth_router(
         data: OAuthLinkAuthorizeRequest,
         request: Request,
         user: CurrentUser,
-        payload: TokenPayload = Depends(current_token_payload),
-        fullauth: "FullAuth" = Depends(get_fullauth),
+        payload: TokenPayloadDep,
+        fullauth: FullAuthDep,
     ) -> OAuthAuthorizeResponse:
         return await _begin_link(
             fullauth, request, user, payload, provider, data.redirect_uri, data.current_password
@@ -272,7 +272,7 @@ def create_oauth_router(
         provider: str,
         data: OAuthCallbackRequest,
         user: CurrentUser,
-        fullauth: "FullAuth" = Depends(get_fullauth),
+        fullauth: FullAuthDep,
     ) -> OAuthAccountResponse:
         _require_oauth_adapter(fullauth)
         oauth_provider = _require_provider(fullauth, provider)
@@ -311,7 +311,7 @@ def create_oauth_router(
     )
     async def list_oauth_accounts(
         user: CurrentUser,
-        fullauth: "FullAuth" = Depends(get_fullauth),
+        fullauth: FullAuthDep,
     ) -> list[OAuthAccountResponse]:
         _require_oauth_adapter(fullauth)
         adapter = cast("OAuthAdapterMixin", fullauth.adapter)
@@ -333,7 +333,7 @@ def create_oauth_router(
     async def unlink_oauth_account(
         provider: str,
         user: CurrentUser,
-        fullauth: "FullAuth" = Depends(get_fullauth),
+        fullauth: FullAuthDep,
     ) -> None:
         _require_oauth_adapter(fullauth)
         oauth_adapter = cast("OAuthAdapterMixin", fullauth.adapter)

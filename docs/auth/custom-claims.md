@@ -40,12 +40,14 @@ The `current_token_payload` dependency hands you the decoded payload - including
 cookie backend and validates it for you, so it works in both transports:
 
 ```python
+from typing import Annotated
+
 from fastapi import Depends, HTTPException
 from fastapi_fullauth.dependencies import current_token_payload
 from fastapi_fullauth.types import TokenPayload
 
 
-async def get_tenant(payload: TokenPayload = Depends(current_token_payload)) -> str:
+async def get_tenant(payload: Annotated[TokenPayload, Depends(current_token_payload)]) -> str:
     tenant_id = payload.extra.get("tenant_id")
     if not tenant_id:
         raise HTTPException(status_code=403, detail="No tenant")

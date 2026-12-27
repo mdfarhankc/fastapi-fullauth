@@ -1,13 +1,16 @@
 import contextlib
 import logging
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Annotated, cast
 
-from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Body, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ValidationError
 
 from fastapi_fullauth.core.crypto import ahash_password
-from fastapi_fullauth.dependencies.current_user import _extract_optional_token, get_fullauth
+from fastapi_fullauth.dependencies.current_user import (
+    FullAuthDep,
+    OptionalTokenDep,
+)
 from fastapi_fullauth.exceptions import (
     AccountLockedError,
     AuthenticationError,
@@ -77,8 +80,8 @@ def create_auth_router(
         request: Request,
         response: Response,
         background_tasks: BackgroundTasks,
-        fullauth: "FullAuth" = Depends(get_fullauth),
-        data: create_user_schema = Body(...),  # type: ignore[valid-type]
+        fullauth: FullAuthDep,
+        data: Annotated[create_user_schema, Body()],  # type: ignore[valid-type]
     ) -> UserSchema | MessageResponse:
         await fullauth.enforce_rate_limit(request, "register")
 
@@ -133,7 +136,7 @@ def create_auth_router(
         data: LoginRequest,  # type: ignore[valid-type]
         request: Request,
         response: Response,
-        fullauth: "FullAuth" = Depends(get_fullauth),
+        fullauth: FullAuthDep,
     ) -> TokenPair | MFARequiredResponse:
         await fullauth.enforce_rate_limit(request, "login")
 
@@ -213,8 +216,8 @@ def create_auth_router(
     async def refresh_route(
         request: Request,
         response: Response,
-        fullauth: "FullAuth" = Depends(get_fullauth),
-        data: RefreshRequest | None = Body(None),
+        fullauth: FullAuthDep,
+        data: Annotated[RefreshRequest | None, Body()] = None,
     ) -> TokenPair:
         await fullauth.enforce_rate_limit(request, "refresh")
 
@@ -253,9 +256,9 @@ def create_auth_router(
     )
     async def logout_route(
         request: Request,
-        fullauth: "FullAuth" = Depends(get_fullauth),
-        token: str | None = Depends(_extract_optional_token),
-        data: LogoutRequest | None = Body(None),
+        fullauth: FullAuthDep,
+        token: OptionalTokenDep,
+        data: Annotated[LogoutRequest | None, Body()] = None,
     ) -> Response:
         refresh_token = await resolve_refresh_token(
             request, fullauth, data.refresh_token if data else None

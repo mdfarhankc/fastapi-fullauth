@@ -1,15 +1,15 @@
 import logging
-from typing import TYPE_CHECKING, cast
+from typing import Annotated, cast
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ValidationError
 
 from fastapi_fullauth.dependencies.current_user import (
     CurrentUser,
+    FullAuthDep,
+    TokenPayloadDep,
     VerifiedUser,
-    current_token_payload,
-    get_fullauth,
 )
 from fastapi_fullauth.exceptions import (
     AuthenticationError,
@@ -28,12 +28,9 @@ from fastapi_fullauth.routers._schemas import (
     MessageResponse,
     build_profile_update_model,
 )
-from fastapi_fullauth.types import TokenPayload, UserSchema, UserSchemaType
+from fastapi_fullauth.types import UserSchema, UserSchemaType
 
 logger = logging.getLogger("fastapi_fullauth.routers")
-
-if TYPE_CHECKING:
-    from fastapi_fullauth.fullauth import FullAuth
 
 
 def create_profile_router(
@@ -73,8 +70,8 @@ def create_profile_router(
     )
     async def update_me_route(
         user: CurrentUser,
-        fullauth: "FullAuth" = Depends(get_fullauth),
-        data: ProfileUpdate = Body(...),  # type: ignore[valid-type]
+        fullauth: FullAuthDep,
+        data: Annotated[ProfileUpdate, Body()],  # type: ignore[valid-type]
     ) -> UserSchema:
         raw = cast("BaseModel", data).model_dump(exclude_unset=True)
         try:
@@ -101,9 +98,9 @@ def create_profile_router(
     async def delete_me_route(
         request: Request,
         user: CurrentUser,
-        payload: TokenPayload = Depends(current_token_payload),
-        fullauth: "FullAuth" = Depends(get_fullauth),
-        data: DeleteAccountRequest | None = Body(None),
+        payload: TokenPayloadDep,
+        fullauth: FullAuthDep,
+        data: Annotated[DeleteAccountRequest | None, Body()] = None,
     ) -> None:
         # Deleting an account cannot be undone, so a token someone found is not
         # enough on its own.
@@ -133,8 +130,8 @@ def create_profile_router(
         data: ChangePasswordRequest,
         request: Request,
         user: CurrentUser,
-        payload: TokenPayload = Depends(current_token_payload),
-        fullauth: "FullAuth" = Depends(get_fullauth),
+        payload: TokenPayloadDep,
+        fullauth: FullAuthDep,
     ) -> MessageResponse:
         # `current_password` is an oracle for whoever holds the token. Meter it
         # like a sign-in.

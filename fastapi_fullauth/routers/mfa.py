@@ -1,20 +1,20 @@
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Body, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from fastapi_fullauth.adapters.base import MFAAdapterMixin
 from fastapi_fullauth.dependencies.current_user import (
     CurrentUser,
-    current_token_payload,
-    get_fullauth,
+    FullAuthDep,
+    TokenPayloadDep,
 )
 from fastapi_fullauth.exceptions import AuthenticationError
 from fastapi_fullauth.flows import mfa as mfa_flow
 from fastapi_fullauth.routers._presence import require_presence
 from fastapi_fullauth.routers._schemas import LoginResponse
-from fastapi_fullauth.types import TokenPair, TokenPayload, UserSchema, UserSchemaType
+from fastapi_fullauth.types import TokenPair, UserSchema, UserSchemaType
 
 logger = logging.getLogger("fastapi_fullauth.routers.mfa")
 
@@ -96,7 +96,7 @@ def create_mfa_router(
     )
     async def status_route(
         user: CurrentUser,
-        fullauth: "FullAuth" = Depends(get_fullauth),
+        fullauth: FullAuthDep,
     ) -> MFAStatusResponse:
         _require_adapter(fullauth)
         adapter = fullauth.adapter
@@ -122,9 +122,9 @@ def create_mfa_router(
     async def enroll_route(
         request: Request,
         user: CurrentUser,
-        payload: TokenPayload = Depends(current_token_payload),
-        fullauth: "FullAuth" = Depends(get_fullauth),
-        data: EnrollRequest | None = Body(None),
+        payload: TokenPayloadDep,
+        fullauth: FullAuthDep,
+        data: Annotated[EnrollRequest | None, Body()] = None,
     ) -> EnrollResponse:
         _require_adapter(fullauth)
         await require_presence(
@@ -151,7 +151,7 @@ def create_mfa_router(
         data: CodeRequest,
         request: Request,
         user: CurrentUser,
-        fullauth: "FullAuth" = Depends(get_fullauth),
+        fullauth: FullAuthDep,
     ) -> ConfirmResponse:
         _require_adapter(fullauth)
         await fullauth.enforce_rate_limit(request, "mfa")
@@ -173,9 +173,9 @@ def create_mfa_router(
     async def disable_route(
         request: Request,
         user: CurrentUser,
-        payload: TokenPayload = Depends(current_token_payload),
-        fullauth: "FullAuth" = Depends(get_fullauth),
-        data: EnrollRequest | None = Body(None),
+        payload: TokenPayloadDep,
+        fullauth: FullAuthDep,
+        data: Annotated[EnrollRequest | None, Body()] = None,
     ) -> None:
         _require_adapter(fullauth)
         await require_presence(
@@ -197,7 +197,7 @@ def create_mfa_router(
         data: VerifyRequest,
         request: Request,
         response: Response,
-        fullauth: "FullAuth" = Depends(get_fullauth),
+        fullauth: FullAuthDep,
     ) -> TokenPair:
         from fastapi_fullauth.exceptions import TokenError, credentials_error
         from fastapi_fullauth.flows.tokens import issue_token_pair

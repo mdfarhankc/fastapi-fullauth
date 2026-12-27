@@ -1,10 +1,14 @@
 import logging
 from typing import TYPE_CHECKING, cast
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Response
 
 from fastapi_fullauth.adapters.base import SessionAdapterMixin
-from fastapi_fullauth.dependencies.current_user import CurrentUser, _extract_token, get_fullauth
+from fastapi_fullauth.dependencies.current_user import (
+    CurrentUser,
+    FullAuthDep,
+    TokenDep,
+)
 from fastapi_fullauth.exceptions import TokenError, credentials_error
 from fastapi_fullauth.flows.sessions import list_sessions, revoke_other_sessions, revoke_session
 from fastapi_fullauth.routers._schemas import MessageResponse
@@ -34,8 +38,8 @@ def create_sessions_router() -> APIRouter:
     )
     async def list_sessions_route(
         user: CurrentUser,
-        token: str = Depends(_extract_token),
-        fullauth: "FullAuth" = Depends(get_fullauth),
+        token: TokenDep,
+        fullauth: FullAuthDep,
     ) -> list[SessionInfo]:
         adapter = cast("SessionAdapterMixin", fullauth.adapter)
         family_id = await _current_family_id(fullauth, token)
@@ -49,7 +53,7 @@ def create_sessions_router() -> APIRouter:
     async def revoke_session_route(
         family_id: str,
         user: CurrentUser,
-        fullauth: "FullAuth" = Depends(get_fullauth),
+        fullauth: FullAuthDep,
     ) -> Response:
         adapter = cast("SessionAdapterMixin", fullauth.adapter)
         if not await revoke_session(
@@ -67,8 +71,8 @@ def create_sessions_router() -> APIRouter:
     )
     async def revoke_other_sessions_route(
         user: CurrentUser,
-        token: str = Depends(_extract_token),
-        fullauth: "FullAuth" = Depends(get_fullauth),
+        token: TokenDep,
+        fullauth: FullAuthDep,
     ) -> MessageResponse:
         family_id = await _current_family_id(fullauth, token)
         if family_id is None:

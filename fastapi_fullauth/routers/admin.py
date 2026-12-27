@@ -2,11 +2,11 @@ import logging
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from fastapi_fullauth.adapters.base import PermissionAdapterMixin, RoleAdapterMixin
-from fastapi_fullauth.dependencies.current_user import SuperUser, get_fullauth
+from fastapi_fullauth.dependencies.current_user import FullAuthDep, SuperUser
 from fastapi_fullauth.routers._schemas import (
     MessageResponse,
     PermissionAssignment,
@@ -40,7 +40,7 @@ def create_admin_router(user_id_type: Any = UUID) -> APIRouter:
     async def assign_role_route(
         data: RoleAssignment,  # type: ignore[valid-type]
         caller: SuperUser,
-        fullauth: "FullAuth" = Depends(get_fullauth),
+        fullauth: FullAuthDep,
     ) -> MessageResponse:
         # RoleAssignment is built dynamically, so read its fields via model_dump().
         fields = cast("BaseModel", data).model_dump()
@@ -62,7 +62,7 @@ def create_admin_router(user_id_type: Any = UUID) -> APIRouter:
     async def remove_role_route(
         data: RoleAssignment,  # type: ignore[valid-type]
         caller: SuperUser,
-        fullauth: "FullAuth" = Depends(get_fullauth),
+        fullauth: FullAuthDep,
     ) -> MessageResponse:
         fields = cast("BaseModel", data).model_dump()
         user_id, role = fields["user_id"], fields["role"]
@@ -79,7 +79,7 @@ def create_admin_router(user_id_type: Any = UUID) -> APIRouter:
     async def assign_permission_route(
         data: PermissionAssignment,
         caller: SuperUser,
-        fullauth: "FullAuth" = Depends(get_fullauth),
+        fullauth: FullAuthDep,
     ) -> MessageResponse:
         _require_permissions(fullauth)
         await cast("PermissionAdapterMixin", fullauth.adapter).assign_permission_to_role(
@@ -104,7 +104,7 @@ def create_admin_router(user_id_type: Any = UUID) -> APIRouter:
     async def remove_permission_route(
         data: PermissionAssignment,
         caller: SuperUser,
-        fullauth: "FullAuth" = Depends(get_fullauth),
+        fullauth: FullAuthDep,
     ) -> MessageResponse:
         _require_permissions(fullauth)
         await cast("PermissionAdapterMixin", fullauth.adapter).remove_permission_from_role(
@@ -128,7 +128,7 @@ def create_admin_router(user_id_type: Any = UUID) -> APIRouter:
     async def list_role_permissions_route(
         role_name: str,
         caller: SuperUser,
-        fullauth: "FullAuth" = Depends(get_fullauth),
+        fullauth: FullAuthDep,
     ) -> list[str]:
         _require_permissions(fullauth)
         return await cast("PermissionAdapterMixin", fullauth.adapter).get_role_permissions(
