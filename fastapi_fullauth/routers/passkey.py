@@ -191,6 +191,7 @@ def create_passkey_router(
             user_id=user_id,
             email_provided=email_provided,
             challenge_ttl=fullauth.config.PASSKEY_CHALLENGE_TTL,
+            require_user_verification=fullauth.config.PASSKEY_REQUIRE_USER_VERIFICATION,
         )
 
     @router.post(

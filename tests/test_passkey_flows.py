@@ -318,3 +318,51 @@ async def test_passkey_sign_in_failures_are_indistinguishable(passkey_app, adapt
 
     assert [r.status_code for r in failures] == [401, 401, 401]
     assert len({r.text for r in failures}) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("required", "asked"), [(True, "required"), (False, "preferred")])
+async def test_sign_in_asks_for_the_verification_the_server_enforces(adapter, required, asked):
+    """Asking for less than complete_authentication enforces lets an
+    authenticator skip the PIN and then be refused."""
+    fullauth = FullAuth(
+        config=FullAuthConfig(
+            SECRET_KEY=SECRET,
+            PASSKEY_ENABLED=True,
+            PASSKEY_RP_ID=RP_ID,
+            PASSKEY_ORIGINS=[ORIGIN],
+            PASSKEY_REQUIRE_USER_VERIFICATION=required,
+        ),
+        adapter=adapter,
+    )
+    app = FastAPI()
+    fullauth.init_app(app)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url=ORIGIN) as client:
+        r = await client.post("/api/v1/auth/passkeys/authenticate/begin", json={})
+    assert r.json()["userVerification"] == asked
+
+
+@pytest.mark.asyncio
+async def test_registration_offers_key_types_that_windows_hello_can_sign_with(adapter):
+    """webauthn 3.1 asks for ES384 first. Windows Hello creates that key, but
+    some TPMs then fail every sign-in with it."""
+    store = InMemoryChallengeStore()
+    user = await _user(adapter)
+    options = await begin_registration(
+        user=user, rp_id=RP_ID, rp_name="Test", challenge_store=store, adapter=adapter
+    )
+    es256, eddsa, rs256 = -7, -8, -257
+    assert [p["alg"] for p in options["pubKeyCredParams"]] == [es256, eddsa, rs256]
+
+    with patch("webauthn.verify_registration_response", return_value=_registered()) as verify:
+        await complete_registration(
+            challenge_key=options["challenge_key"],
+            credential={},
+            device_name="Laptop",
+            user=user,
+            rp_id=RP_ID,
+            expected_origin=ORIGIN,
+            challenge_store=store,
+            adapter=adapter,
+        )
+    assert verify.call_args.kwargs["supported_pub_key_algs"] == [es256, eddsa, rs256]

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Passkeys created on Windows could never sign in with `webauthn` 3.1.** That release asks for ES384 keys first. Windows Hello creates one, but some security chips (TPMs) then fail every sign-in with "Something went wrong". New passkeys now use ES256, EdDSA or RS256, whichever version of `webauthn` is installed. A passkey that already has this problem cannot be repaired: remove it and add a new one.
+- **Passkey sign-in could be refused with some security keys.** The server requires a PIN or biometric check by default, but sign-in told the browser it was only preferred, so a key could skip it and be rejected. The browser is now told what `PASSKEY_REQUIRE_USER_VERIFICATION` says. If you call `begin_authentication` yourself with that setting off, pass `require_user_verification=False`.
+
 ## 0.19.0
 
 ### Security

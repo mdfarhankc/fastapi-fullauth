@@ -13,6 +13,8 @@ from fastapi_fullauth.protection.challenges import ChallengeStore
 from fastapi_fullauth.types import PasskeyCredential, TokenPair, UserID, UserSchema
 
 if TYPE_CHECKING:
+    from webauthn.helpers.cose import COSEAlgorithmIdentifier
+
     from fastapi_fullauth.core.tokens import TokenEngine
     from fastapi_fullauth.flows.tokens import ClaimsProvider
 
@@ -41,6 +43,21 @@ def _known_transports(values: Any) -> list[str]:
         return []
     known = {transport.value for transport in AuthenticatorTransport}
     return [value for value in values if isinstance(value, str) and value in known]
+
+
+def _key_algorithms() -> "list[COSEAlgorithmIdentifier]":
+    """Key types to accept for new passkeys, most preferred first.
+
+    Not left to webauthn's default, which prefers ES384 since 3.1. Windows Hello
+    creates such a key, but some TPMs then fail every sign-in with it.
+    """
+    from webauthn.helpers.cose import COSEAlgorithmIdentifier
+
+    return [
+        COSEAlgorithmIdentifier.ECDSA_SHA_256,
+        COSEAlgorithmIdentifier.EDDSA,
+        COSEAlgorithmIdentifier.RSASSA_PKCS1_v1_5_SHA_256,
+    ]
 
 
 def _registration_prefix(user: UserSchema) -> str:
@@ -85,6 +102,7 @@ async def begin_registration(
             resident_key=ResidentKeyRequirement.PREFERRED,
             user_verification=uv,
         ),
+        supported_pub_key_algs=_key_algorithms(),
     )
 
     challenge_key = f"{_registration_prefix(user)}{secrets.token_hex(16)}"
@@ -129,6 +147,7 @@ async def complete_registration(
         expected_rp_id=rp_id,
         expected_origin=expected_origin,
         require_user_verification=require_user_verification,
+        supported_pub_key_algs=_key_algorithms(),
     )
 
     transports: list[str] = []
@@ -159,6 +178,7 @@ async def begin_authentication(
     user_id: UserID | None = None,
     email_provided: bool = False,
     challenge_ttl: int = 60,
+    require_user_verification: bool = True,
 ) -> dict[str, Any]:
     """Generate WebAuthn authentication options.
 
@@ -167,7 +187,11 @@ async def begin_authentication(
     passkeys. Without an email, allows discoverable credentials (true passwordless).
     """
     from webauthn import generate_authentication_options, options_to_json
-    from webauthn.helpers.structs import AuthenticatorTransport, PublicKeyCredentialDescriptor
+    from webauthn.helpers.structs import (
+        AuthenticatorTransport,
+        PublicKeyCredentialDescriptor,
+        UserVerificationRequirement,
+    )
 
     allow_credentials: list[PublicKeyCredentialDescriptor] | None = None
     if email_provided:
@@ -188,6 +212,13 @@ async def begin_authentication(
     options = generate_authentication_options(
         rp_id=rp_id,
         allow_credentials=allow_credentials,
+        # Must match what complete_authentication enforces: an authenticator told
+        # "preferred" may skip the PIN, and its answer would then be refused.
+        user_verification=(
+            UserVerificationRequirement.REQUIRED
+            if require_user_verification
+            else UserVerificationRequirement.PREFERRED
+        ),
     )
 
     challenge_key = f"passkey:auth:{secrets.token_hex(16)}"
