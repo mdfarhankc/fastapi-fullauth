@@ -1,0 +1,65 @@
+# The demo, with the services a real deployment would use. See README.md for production.
+name: fullauth-demo
+
+x-app: &app
+  build:
+    context: ../..
+    dockerfile: examples/fullstack/Dockerfile
+  image: fullauth-demo
+  environment: &env
+    APP_ENVIRONMENT: demo
+    APP_PUBLIC_URL: http://localhost:${PORT:-8000}
+    APP_DATABASE_URL: postgresql+asyncpg://demo:demo@postgres/demo
+    APP_REDIS_URL: redis://redis:6379/0
+    APP_SMTP_HOST: mailpit
+    APP_SMTP_PORT: 1025
+    APP_SMTP_STARTTLS: "false"
+    APP_MAIL_UI_URL: http://localhost:${MAIL_PORT:-8025}
+    APP_GOOGLE_CLIENT_ID: ${APP_GOOGLE_CLIENT_ID:-}
+    APP_GOOGLE_CLIENT_SECRET: ${APP_GOOGLE_CLIENT_SECRET:-}
+    APP_GITHUB_CLIENT_ID: ${APP_GITHUB_CLIENT_ID:-}
+    APP_GITHUB_CLIENT_SECRET: ${APP_GITHUB_CLIENT_SECRET:-}
+
+services:
+  app:
+    <<: *app
+    # This computer only: the demo lets anyone who can reach it sign in as anyone.
+    ports: ["127.0.0.1:${PORT:-8000}:8000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      mailpit: { condition: service_started }
+
+  # Runs once and exits, so several app containers never migrate at the same time.
+  migrate:
+    <<: *app
+    command: ["alembic", "upgrade", "head"]
+    healthcheck: { disable: true }
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: demo
+      POSTGRES_PASSWORD: demo
+      POSTGRES_DB: demo
+    volumes: ["postgres:/var/lib/postgresql"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U demo"]
+      interval: 2s
+      retries: 30
+
+  redis:
+    image: redis:8-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 30
+
+  mailpit:
+    image: axllent/mailpit:v1.35
+    ports: ["127.0.0.1:${MAIL_PORT:-8025}:8025"]
+
+volumes:
+  postgres:

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **A full-stack example.** `examples/fullstack` is a React (Tailwind and shadcn/ui) app and API that use every feature of the library: passwords, email links, two-factor, passkeys, OAuth, sessions, roles and permissions. It runs with `docker compose up` and shows each API request as you click.
+
 ### Fixed
 
 - **Passkeys created on Windows could never sign in with `webauthn` 3.1.** That release asks for ES384 keys first. Windows Hello creates one, but some security chips (TPMs) then fail every sign-in with "Something went wrong". New passkeys now use ES256, EdDSA or RS256, whichever version of `webauthn` is installed. A passkey that already has this problem cannot be repaired: remove it and add a new one.

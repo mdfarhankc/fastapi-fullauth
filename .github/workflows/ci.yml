@@ -19,6 +19,35 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run mypy --strict fastapi_fullauth
 
+  fullstack-example:
+    runs-on: ubuntu-latest
+    env:
+      COMPOSE_FILE: compose.yml:compose.test.yml
+    defaults:
+      run:
+        working-directory: examples/fullstack
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: uv run --locked pytest
+        working-directory: examples/fullstack/backend
+      - run: npm ci && npm run typecheck && npm run lint && npm test
+        working-directory: examples/fullstack/frontend
+      - run: npx playwright install --with-deps chromium
+        working-directory: examples/fullstack/frontend
+      - run: docker compose up --build --detach --wait
+      - run: npm run e2e
+        working-directory: examples/fullstack/frontend
+        env:
+          E2E_URL: http://localhost:8000
+      - if: failure()
+        run: docker compose logs app migrate
+
   test:
     runs-on: ubuntu-latest
     strategy:

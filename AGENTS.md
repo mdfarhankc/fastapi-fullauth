@@ -43,6 +43,10 @@ Requests flow `routers/` -> `flows/` -> `core/` (tokens, crypto, blacklist) and 
 - The SQLModel mixins can back only one concrete table per process, and `tests/conftest.py` already uses them.
 - Beanie tests run on mongomock; `tests/test_beanie_adapter.py` holds the shim that makes `init_beanie` work, so Beanie integration tests go in that module.
 
+## Full-stack example
+
+`examples/fullstack/` is a separate project with its own lock files and tests; its README lists the commands. It uses every feature, so a change to a route, a response or a hook usually needs a change there too. Root ruff checks its Python code; the CI job `fullstack-example` runs the rest. After changing the library's dependencies, run `uv lock` in `examples/fullstack/backend`, or its Docker build fails.
+
 ## Documentation
 
 - Update `docs/` alongside any change to public behaviour, and `skills/fastapi-fullauth/` when it changes how users integrate the library. The skill is for agents in projects that *use* the library, not guidance for working on this repository.

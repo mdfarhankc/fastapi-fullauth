@@ -86,6 +86,18 @@ pip install "fastapi-fullauth[sqlalchemy,oauth,redis]"
 
 > Quotes around the package spec keep shells like zsh from globbing the `[extras]`.
 
+## Try it first
+
+The [full-stack example](examples/fullstack/) is a React app with every feature switched on, ready-made accounts for each role, and a panel showing the API requests behind each click. With Docker installed:
+
+```bash
+git clone https://github.com/mdfarhankc/fastapi-fullauth
+cd fastapi-fullauth/examples/fullstack
+docker compose up --build
+```
+
+Then open <http://localhost:8000>.
+
 ## Quick start
 
 ```python
@@ -409,6 +421,7 @@ uv run pytest tests/ -v
 
 # run examples
 uv run uvicorn examples.sqlmodel_app.main:app --reload
+# the full-stack example has its own README: examples/fullstack
 ```
 
 ## License
