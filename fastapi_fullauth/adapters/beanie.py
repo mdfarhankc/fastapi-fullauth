@@ -224,6 +224,8 @@ class BeanieAdapter(
         if doc is not None:
             await doc.delete()
         await self._refresh_token_model.find(self._refresh_token_model.user_id == user_id).delete()
+        if self._mfa_model is not None:
+            await self._mfa_model.find(self._mfa_model.user_id == user_id).delete()
         if self._oauth_account_model is not None:
             await self._oauth_account_model.find(
                 self._oauth_account_model.user_id == user_id

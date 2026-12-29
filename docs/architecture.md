@@ -149,7 +149,7 @@ Attacker replays token A -> revoke_refresh_token returns False
 
 Access tokens are blacklisted by their `jti` (unique token ID) on logout. The blacklist entry has a TTL matching the token's remaining lifetime, so entries expire automatically.
 
-Ending a session also blacklists its `family_id`, so every access token the session already issued stops working immediately, not just the one presented. This happens on logout, single-session revoke, revoke-others, refresh-token reuse, password change, and password reset. The entry lives for the access-token lifetime plus leeway. It needs `BLACKLIST_ENABLED` (the default), and in multi-worker deployments a shared Redis blacklist; with in-memory backends only the worker that handled the revoke knows about it.
+Ending a session also blacklists its `family_id`, so every access token the session already issued stops working immediately, not just the one presented. This happens on logout, single-session revoke, revoke-others, refresh-token reuse, password change, password reset, account deletion, and when OAuth sign-in takes over an unverified account. The entry lives for the access-token lifetime plus leeway. It needs `BLACKLIST_ENABLED` (the default), and in multi-worker deployments a shared Redis blacklist; with in-memory backends only the worker that handled the revoke knows about it.
 
 Rotated refresh tokens are not blacklisted: their revoked database row is what sends a replay into reuse detection.
 
@@ -176,7 +176,7 @@ When a request hits a protected route, here's what happens step by step:
 6. **Additional checks** (depending on the dependency used):
     - `current_active_verified_user` checks `is_verified`
     - `current_superuser` checks `is_superuser`
-    - `require_role()` checks the `roles` claim in the token
+    - `require_role()` checks the roles on the loaded user, not the `roles` claim in the token
     - `require_permission()` resolves permissions through the adapter by looking up the user's roles
 
 ## Protection subsystems
@@ -196,6 +196,8 @@ Per-route sliding-window rate limiters, keyed by client IP:
 | password-reset | 3/min | `password_reset` |
 | passkey-authenticate | 10/min | `passkey_auth` |
 | refresh | 30/min | `refresh` |
+| reauth | 5/min | `reauth` |
+| mfa | 5/min | `mfa` |
 
 When a limit is exceeded, the route returns 429 with a `Retry-After` header.
 
@@ -243,13 +245,13 @@ fullauth.hooks.on("after_login", on_login)
 
 Hooks fire after the side effect commits. A raising hook is caught and logged; the route returns its normal response. This means auth never returns a 500 because of a notification failure.
 
-There are 10 events: `after_register`, `after_login`, `after_logout`, `after_password_change`, `after_password_reset`, `after_email_verify`, `after_oauth_login`, `after_oauth_register`, `send_verification_email`, `send_password_reset_email`.
+There are 14 events: `after_register`, `after_login`, `after_logout`, `after_password_change`, `after_password_reset`, `after_email_verify`, `after_oauth_login`, `after_oauth_register`, `after_oauth_link`, `after_oauth_unlink`, `after_mfa_enabled`, `after_mfa_disabled`, `send_verification_email`, `send_password_reset_email`.
 
 See [Event Hooks](auth/hooks.md) for the full list with callback signatures.
 
 ### Custom claims
 
-The `on_create_token_claims` callback runs at token creation (login, refresh, OAuth) and embeds data in the JWT's `extra` field:
+The `on_create_token_claims` callback runs at token creation (login, refresh, OAuth, passkey) and embeds data in the JWT's `extra` field:
 
 ```python
 async def add_claims(user):
@@ -275,7 +277,7 @@ async def my_dependency(fullauth=Depends(get_fullauth)):
 
 ## Composable routers
 
-FullAuth includes seven sub-routers:
+FullAuth includes eight sub-routers:
 
 | Router | Routes | Condition |
 |--------|--------|-----------|
@@ -286,6 +288,7 @@ FullAuth includes seven sub-routers:
 | `oauth_router` | OAuth authorize/callback | Providers configured and adapter inherits `OAuthAdapterMixin` |
 | `passkey_router` | WebAuthn registration/auth | `PASSKEY_ENABLED=True` and adapter inherits `PasskeyAdapterMixin` |
 | `sessions_router` | List/revoke active sessions | Adapter inherits `SessionAdapterMixin` |
+| `mfa_router` | Two-factor enrolment and codes | `MFA_ENABLED=True` and adapter inherits `MFAAdapterMixin` |
 
 Feature gating is automatic: if your adapter doesn't support a feature, the corresponding router is not mounted. No dead endpoints, no 501 errors for features you didn't set up.
 

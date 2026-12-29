@@ -379,6 +379,15 @@ class _BaseSQLAlchemyAdapter(
             )
             user = result.scalars().first()
             if user:
+                # The second factor goes explicitly rather than by cascade. The
+                # row holds the TOTP secret in plaintext, and SQLite does not
+                # enforce foreign keys unless asked, so on that backend
+                # ON DELETE CASCADE is a no-op and the secret would outlive the
+                # account.
+                if self._mfa_model is not None:
+                    await self._execute(
+                        session, delete(self._mfa_model).where(self._mfa_model.user_id == user_id)
+                    )
                 await session.delete(user)
                 await self._commit(session)
 

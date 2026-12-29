@@ -51,8 +51,8 @@ Keep them short and descriptive. Use imperative mood:
 ## What to contribute
 
 - Bug fixes
-- New OAuth providers (Apple, Discord, Microsoft, etc.)
-- Adapter implementations (MongoDB, Tortoise ORM, etc.)
+- New OAuth providers (Apple, Microsoft, etc.)
+- Adapters for other ORMs and databases
 - Documentation improvements
 - Test coverage improvements
 - Performance improvements

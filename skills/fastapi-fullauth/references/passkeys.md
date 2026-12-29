@@ -45,7 +45,7 @@ export FULLAUTH_PASSKEY_CHALLENGE_BACKEND=redis   # required for multi-worker
 
 ## Routes
 
-- `POST /api/v1/auth/passkeys/register/begin` (auth required): returns WebAuthn creation options + a `challenge_key`
+- `POST /api/v1/auth/passkeys/register/begin` (auth required, plus a sign-in within `REAUTH_MAX_AGE_SECONDS` or `current_password` in the body; `403` otherwise): returns WebAuthn creation options + a `challenge_key`
 - `POST /api/v1/auth/passkeys/register/complete` (auth required): verifies the attestation, stores the credential
 - `POST /api/v1/auth/passkeys/authenticate/begin` (public, rate-limited): returns WebAuthn request options + a `challenge_key`
 - `POST /api/v1/auth/passkeys/authenticate/complete` (public): verifies the assertion, returns login tokens

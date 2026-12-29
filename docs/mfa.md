@@ -75,7 +75,7 @@ POST /api/v1/auth/mfa/confirm
 ```
 
 ```json
-{"recovery_codes": ["a1b2-c3d4-e5f6", "..."]}
+{"recovery_codes": ["a1b2-c3d4-e5f6-7890-ab12", "..."]}
 ```
 
 !!! warning "Show the recovery codes once"
@@ -134,7 +134,21 @@ return data;
 - **Clock drift.** One step either side of now is accepted, as RFC 6238
   recommends. Wider would mean more codes valid at once.
 - **A pending token reused.** It is burned once it buys a session.
-- **Recovery codes.** Stored hashed, single use.
+- **Recovery codes.** 80 bits each, stored hashed, single use.
+- **Input handling.** Codes are compared after trimming spaces and folding case, so `123 456` from an authenticator and a recovery code retyped in capitals both work. Non-ASCII input is refused as an invalid code.
+
+## Turning it off
+
+Setting `MFA_ENABLED` back to false removes the second factor for everyone, including users who had enrolled: their stored credential is ignored and the password alone signs them in again. The routes disappear with it, so nothing is left asking for a code that cannot be answered. The credentials stay in the table, so turning it back on restores them.
+
+Leaving `mfa` out of `init_app(include_routers=...)` while `MFA_ENABLED` is true raises `ValueError` at startup: enrolled users would be asked for a code with no route to send it to. If you use `bind()` and mount routers yourself, include `fullauth.mfa_router`. The library cannot see your routes there, so it logs a warning the first time sign-in asks for a code and that router was never used.
+
+!!! warning "The pending token needs the blacklist"
+    `/mfa/verify` burns the token it accepts by blacklisting it. With
+    `BLACKLIST_ENABLED=False` there is nowhere to record that, so the token
+    stays usable until it expires. A second use still needs a fresh valid code,
+    but if you want the single-use guarantee, keep the blacklist on. The library
+    warns at startup when MFA is enabled without it.
 
 ## What it does not cover
 

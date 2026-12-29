@@ -288,12 +288,13 @@ from fastapi_fullauth.exceptions import (
     UnknownFieldsError,
 )
 
-# Pre-built HTTPException instances the library raises
+# HTTPExceptions the library answers with. Raise the functions, which build a new
+# one each time; raising a shared instance leaks memory.
 from fastapi_fullauth.exceptions import (
-    CREDENTIALS_EXCEPTION,      # 401
-    FORBIDDEN_EXCEPTION,        # 403
-    USER_EXISTS_EXCEPTION,      # 409
-    OAUTH_ERROR_EXCEPTION,      # 400
+    credentials_error,          # 401
+    forbidden_error,            # 403
+    user_exists_error,          # 409
+    oauth_error,                # 400
 )
 ```
 
@@ -325,7 +326,7 @@ Grouped for readability. All read from env with `FULLAUTH_` prefix.
 - `MFA_ENABLED: bool = False`  (inferred True when MFA_ISSUER is set)
 - `MFA_ISSUER: str | None = None`  (shown beside the code in the authenticator; required when enabled)
 - `MFA_PENDING_EXPIRE_SECONDS: int = 300`
-- `REAUTH_MAX_AGE_SECONDS: int = 300`  (how recently credentials must have been checked for `DELETE /me` and setting a first password; the current password in the body proves it too)
+- `REAUTH_MAX_AGE_SECONDS: int = 300`  (how recently credentials must have been checked for `DELETE /me`, setting a first password, changing two-factor, adding a passkey and linking a provider; the current password in the body proves it too)
 - `PREVENT_LOGIN_TIMING_ATTACKS: bool = True`  (dummy verify on unknown-user path, matches configured algorithm)
 
 ### Lockout
@@ -417,7 +418,8 @@ Default prefix `/api/v1/auth`:
 | GET    | `/oauth/providers`                | oauth    | no            |
 | GET    | `/oauth/{provider}/authorize`     | oauth    | no            |
 | POST   | `/oauth/{provider}/callback`      | oauth    | no            |
-| GET    | `/oauth/{provider}/link/authorize`| oauth    | yes           |
+| GET    | `/oauth/{provider}/link/authorize`| oauth    | yes + recent  |
+| POST   | `/oauth/{provider}/link/authorize`| oauth    | yes + `current_password` |
 | POST   | `/oauth/{provider}/link/callback` | oauth    | yes           |
 | GET    | `/oauth/accounts`                 | oauth    | yes           |
 | DELETE | `/oauth/accounts/{provider}`      | oauth    | yes           |
@@ -426,7 +428,7 @@ Default prefix `/api/v1/auth`:
 | POST   | `/mfa/confirm`                    | mfa      | yes           |
 | DELETE | `/mfa`                            | mfa      | yes + recent  |
 | POST   | `/mfa/verify`                     | mfa      | pending token |
-| POST   | `/passkeys/register/begin`        | passkey  | yes           |
+| POST   | `/passkeys/register/begin`        | passkey  | yes + recent  |
 | POST   | `/passkeys/register/complete`     | passkey  | yes           |
 | POST   | `/passkeys/authenticate/begin`    | passkey  | no            |
 | POST   | `/passkeys/authenticate/complete` | passkey  | no            |

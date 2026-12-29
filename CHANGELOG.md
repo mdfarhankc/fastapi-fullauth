@@ -1,5 +1,52 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **A full-stack example.** `examples/fullstack` is a React (Tailwind and shadcn/ui) app and API that use every feature of the library: passwords, email links, two-factor, passkeys, OAuth, sessions, roles and permissions. It runs with `docker compose up` and shows each API request as you click.
+- **`uvx library-skills` installs the Agent Skill.** The package now carries the skill, so the one you get matches the version you have installed. `npx skills add mdfarhankc/fastapi-fullauth` still works.
+
+### Fixed
+
+- **Passkeys created on Windows could never sign in with `webauthn` 3.1.** That release asks for ES384 keys first. Windows Hello creates one, but some security chips (TPMs) then fail every sign-in with "Something went wrong". New passkeys now use ES256, EdDSA or RS256, whichever version of `webauthn` is installed. A passkey that already has this problem cannot be repaired: remove it and add a new one.
+- **Passkey sign-in could be refused with some security keys.** The server requires a PIN or biometric check by default, but sign-in told the browser it was only preferred, so a key could skip it and be rejected. The browser is now told what `PASSKEY_REQUIRE_USER_VERIFICATION` says. If you call `begin_authentication` yourself with that setting off, pass `require_user_verification=False`.
+
+## 0.19.0
+
+### Security
+
+- **Signing in with OAuth could hand an account to whoever registered the address first.** Someone could register a victim's email with a password, wait for them to sign in with Google, and keep using that password on the linked account. When the matching account never verified its email, its password, sessions, passkeys, second factor and linked providers are now removed before the owner is signed in, and the account is marked verified. A user who registered with a password, never verified and then used OAuth has to set a password again.
+- **Every rejected request leaked memory.** The library raised shared exception objects, and raising one adds to its traceback, so each 401 kept its request and token in memory until the process ended. Anyone could trigger it without signing in. If your code raises `CREDENTIALS_EXCEPTION`, `FORBIDDEN_EXCEPTION`, `USER_EXISTS_EXCEPTION` or `OAUTH_ERROR_EXCEPTION`, raise `credentials_error()`, `forbidden_error()`, `user_exists_error()` or `oauth_error()` instead.
+- **Two-factor codes had no rate limit.** `AUTH_RATE_LIMITS.mfa` was accepted and never applied. An unknown name passed to `check_auth_rate_limit` now raises rather than passing every request.
+- **Turning two-factor on or off allowed unlimited password guesses.** Those routes now share the `reauth` limit with `DELETE /me`.
+- **A client behind HAProxy could choose its own IP address** and so avoid rate limits. When a proxy added its own `X-Forwarded-For` line, only the client's was read.
+- **Access tokens outlived a deleted account** on routes that read only the token. Deleting an account now revokes them.
+- **Adding a passkey or linking a provider needs recent authentication,** since either is a permanent way in for whoever holds a stolen session. A passkey registration can only be completed by the user who began it.
+- **The multi-tenant recipe let anyone join any tenant,** because it read `tenant_id` from the public registration body. If you followed it, take the field off your create schema.
+
+### Added
+
+- `POST /oauth/{provider}/link/authorize`, which takes `current_password` for a session that is no longer recent.
+- `AbstractUserAdapter.clear_password()`. It has a default, so custom adapters need no change.
+
+### Changed
+
+- **`POST /passkeys/register/begin` and `GET /oauth/{provider}/link/authorize` answer 403** when the user signed in more than `REAUTH_MAX_AGE_SECONDS` ago. Send `current_password`, or have them sign in again.
+- **`init_app()` raises when MFA is enabled but `mfa` is missing from `include_routers`.** Leaving it out used to lock out everyone who had enrolled: sign-in asked for a code with no route to send it to. With `bind()`, a warning is logged at sign-in instead.
+- **Recovery codes now carry 80 bits instead of 48** (five groups rather than three). They are stored behind a single unsalted SHA-256, and each one is a full bypass of the second factor, so the entropy is the whole defence. Codes issued before this release keep working.
+- **A warning at startup when MFA is enabled without the token blacklist,** since `/auth/mfa/verify` cannot burn the pending token without it and the single-use guarantee quietly does not hold.
+
+### Fixed
+
+- **Custom claims were missing from the first token after OAuth and passkey sign-in,** and appeared only after a refresh.
+- Documentation that described custom backends as a config setting and `require_role()` as reading the token.
+- **An abandoned two-factor sign-in left a live session behind.** `/auth/login` minted and stored a refresh token before checking whether the account had a second factor, then returned `202` and dropped the pair without revoking it. Anyone who knew the password but not the code could grow the victim's session list, and the refresh token table, one row per attempt. Authentication and token issue are now two steps, and nothing is minted until the second factor has passed. If you call `flows.login` directly its behaviour is unchanged; the new `flows.authenticate_password` is the half that only checks the password.
+- **Turning MFA off locked out everyone who had enrolled.** The sign-in gate consulted only the adapter while the routes were mounted on `MFA_ENABLED`, so with MFA disabled a password sign-in still answered `202` and `/auth/mfa/verify` answered `404`, with no way through and no documented recovery. Both now use one predicate, so disabling MFA returns enrolled users to password-only sign-in.
+- **A code containing non-ASCII characters returned 500 and was not counted as a failure.** `hmac.compare_digest` raises `TypeError` on non-ASCII text, which escaped the route's handler and skipped the lockout counter. Such input is now refused as an invalid code like any other.
+- **Deleting a user could leave the second factor behind,** a row holding the plaintext TOTP secret and the recovery-code digests, for good. Beanie never removed it, since MongoDB has no cascade. The SQL adapters left it to `ON DELETE CASCADE`, which SQLite does not apply unless foreign keys are switched on, so on that backend it was orphaned too. Both now delete it explicitly. Note that the SQL adapters still rely on the database to cascade the other child rows, so a SQLite deployment can orphan refresh tokens, passkeys and OAuth accounts; that is unchanged here and worth switching `PRAGMA foreign_keys=ON` for.
+- **A code copied with the space an authenticator displays was refused at `/auth/mfa/confirm`** while the identical input worked at `/auth/mfa/verify`. Both normalise the same way now, and recovery codes are matched without regard to case, since they are retyped from paper on the one path meant for a user who has lost their authenticator.
+
 ## 0.18.0
 
 ### Added

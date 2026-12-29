@@ -56,7 +56,7 @@ The `redirect_uris` list is a whitelist. `/oauth/{provider}/authorize?redirect_u
 - `POST /api/v1/auth/oauth/{provider}/callback`: body `{code, state, binding}`, exchange code for tokens and log the user in
 - `GET  /api/v1/auth/oauth/accounts`: list OAuth accounts linked to current user (auth required)
 - `DELETE /api/v1/auth/oauth/accounts/{provider}`: unlink a provider (auth required, only works if the user has another login method)
-- `GET  /api/v1/auth/oauth/{provider}/link/authorize`: authorization URL for linking to the signed-in account (auth required); same `binding` contract as sign-in
+- `GET  /api/v1/auth/oauth/{provider}/link/authorize`: authorization URL for linking to the signed-in account (auth required, signed in within `REAUTH_MAX_AGE_SECONDS`; an older session uses `POST` with `redirect_uri` and `current_password`); same `binding` contract as sign-in
 - `POST /api/v1/auth/oauth/{provider}/link/callback`: link that provider account to the signed-in account (auth required); body `{code, state, binding}`, returns the account, issues no tokens
 
 The SPA flow:
@@ -87,6 +87,8 @@ When the gate fires, the flow raises `OAuthProviderError`. The router collapses 
 
 The user signs in with their password instead, then links the provider explicitly: `GET /oauth/{provider}/link/authorize` followed by `POST /oauth/{provider}/link/callback`, both authenticated (see below). That path ignores the provider email entirely, so it also covers a provider account under a different address.
 
+**Unverified local accounts**: if the matching account never verified its email, its password, sessions, passkeys, MFA and linked providers are removed before linking, then it is marked verified. This stops someone who registered the address first from keeping access.
+
 To disable auto-link entirely: `FULLAUTH_OAUTH_AUTO_LINK_BY_EMAIL=False`. Then every OAuth sign-in either finds an existing linked identity or creates a brand-new user, never cross-links.
 
 ## What `oauth_callback` actually does
@@ -105,7 +107,7 @@ code + state + binding
 `link_or_create_user` in order:
 
 1. Look up existing OAuth account by `(provider, provider_user_id)`. If found → log that user in, update access/refresh tokens.
-2. No existing link but `auto_link_by_email=True` and `info.email_verified=True` and the email matches an existing local user → link that user.
+2. No existing link but `auto_link_by_email=True` and `info.email_verified=True` and the email matches an existing local user → link that user, removing its old credentials first if it was unverified.
 3. No existing link, email doesn't match or email_verified is False → create a new user with `hashed_password=NULL`.
 4. Insert the OAuth account row. If that fails with `IntegrityError` on the composite unique `(provider, provider_user_id)` (concurrent callback), fetch the existing row and return it; both callers linked the same identity.
 

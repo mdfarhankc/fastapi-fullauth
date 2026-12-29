@@ -188,6 +188,13 @@ class AdapterConformance:
         new_hashed = await adapter.get_hashed_password(user.id)
         assert new_hashed != hashed
 
+    async def test_clear_password_leaves_no_usable_password(self, adapter, make_user):
+        user = await make_user("clear-password@test.com")
+        await adapter.set_password(user.id, "old-hash")
+
+        await adapter.clear_password(user.id)
+        assert await adapter.get_hashed_password(user.id) is None
+
     async def test_set_user_verified(self, adapter, make_user):
         user = await make_user("verify@test.com")
         assert user.is_verified is False
@@ -670,3 +677,15 @@ class AdapterConformance:
 
         stored = await adapter.get_mfa(user.id)
         assert stored.recovery_codes == ["hash-b"]
+
+    async def test_deleting_a_user_removes_the_second_factor(self, adapter, make_user):
+        """The TOTP secret is stored in plaintext, so an orphaned row outlives
+        the account holding a working second factor for a user who is gone."""
+        from fastapi_fullauth.types import MFACredential
+
+        user = await make_user("mfa-delete@test.com")
+        await adapter.store_mfa(MFACredential(user_id=user.id, secret="S"))
+        await adapter.confirm_mfa(user.id, ["hash-a"])
+
+        await adapter.delete_user(user.id)
+        assert await adapter.get_mfa(user.id) is None

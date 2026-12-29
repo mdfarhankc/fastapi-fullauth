@@ -142,6 +142,16 @@ class FullAuth(Generic[UserSchemaType, CreateUserSchemaType]):
                 UserWarning,
                 stacklevel=3,
             )
+        if self.config.MFA_ENABLED and not self.config.BLACKLIST_ENABLED:
+            warnings.warn(
+                "MFA is enabled but BLACKLIST_ENABLED is false, so the token "
+                "handed out between a correct password and a valid code cannot be "
+                "burned once it is spent; it stays usable for the whole of "
+                "MFA_PENDING_EXPIRE_SECONDS. Enable the blacklist to make that "
+                "token single-use.",
+                UserWarning,
+                stacklevel=3,
+            )
         if self.config.MFA_ENABLED and not self.adapter.supports_feature("mfa"):
             warnings.warn(
                 "MFA_ENABLED is set but the adapter cannot serve two-factor "
@@ -377,6 +387,29 @@ class FullAuth(Generic[UserSchemaType, CreateUserSchemaType]):
         return self._passkey_router
 
     @property
+    def mfa_in_effect(self) -> bool:
+        """Whether sign-in asks enrolled users for a second factor.
+
+        The sign-in gate and the router mount both read this, and ``init_app()``
+        refuses a router list that would make them disagree.
+        """
+        return self.config.MFA_ENABLED and self.adapter.supports_feature("mfa")
+
+    def warn_if_mfa_unanswerable(self) -> None:
+        """Log when a code is asked for but ``mfa_router`` was never built.
+
+        With ``bind()`` the application mounts the routers itself, so the
+        omission cannot be caught at startup. It may also serve its own verify
+        route, which is why this does not raise.
+        """
+        if self._mfa_router is None:
+            logger.warning(
+                "Sign-in asked for a second factor but mfa_router was never mounted; "
+                "unless the app serves its own verify route, enrolled users cannot sign "
+                "in. Mount fullauth.mfa_router or set MFA_ENABLED=False."
+            )
+
+    @property
     def mfa_router(self) -> APIRouter | None:
         if not self.config.MFA_ENABLED:
             return None
@@ -386,7 +419,6 @@ class FullAuth(Generic[UserSchemaType, CreateUserSchemaType]):
             self._mfa_router = create_mfa_router(
                 user_schema=self.adapter._user_schema,
                 login_response_schema=self.login_response_schema,
-                message_response_schema=self.message_response_schema,
             )
         return self._mfa_router
 
@@ -436,11 +468,7 @@ class FullAuth(Generic[UserSchemaType, CreateUserSchemaType]):
             router.include_router(self.passkey_router)
         if "sessions" not in exclude and self.adapter.supports_feature("session"):
             router.include_router(self.sessions_router)
-        if (
-            "mfa" not in exclude
-            and self.adapter.supports_feature("mfa")
-            and self.mfa_router is not None
-        ):
+        if "mfa" not in exclude and self.mfa_in_effect and self.mfa_router is not None:
             router.include_router(self.mfa_router)
         return router
 
@@ -510,6 +538,12 @@ class FullAuth(Generic[UserSchemaType, CreateUserSchemaType]):
                     f"Valid names: {', '.join(sorted(self._ROUTER_NAMES))}"
                 )
             mounted = set(include_routers)
+            if self.mfa_in_effect and "mfa" not in mounted:
+                raise ValueError(
+                    "MFA is enabled but 'mfa' is not in include_routers, so users who "
+                    "turned it on would have no route to submit a code to. Add 'mfa', or "
+                    "set MFA_ENABLED=False to switch it off for everyone."
+                )
 
         self._warn_missing_email_hooks(mounted)
 

@@ -1,0 +1,11 @@
+# Settings the browser tests need on top of compose.yml. See "Tests" in README.md.
+x-env: &env
+  # Mail goes to the demo's own inbox page, which the tests read.
+  APP_SMTP_HOST: ""
+  APP_MAIL_UI_URL: ""
+  # Always ask for the password, so the tests need not wait for a session to age.
+  APP_REAUTH_MAX_AGE_SECONDS: "0"
+
+services:
+  app: { environment: *env }
+  migrate: { environment: *env }

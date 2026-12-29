@@ -1,0 +1,108 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/bricolage-grotesque";
+@import "@fontsource-variable/public-sans";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+    --color-waiting: var(--waiting);
+    --color-success: var(--success);
+    --font-heading: 'Bricolage Grotesque Variable', sans-serif;
+    --font-sans: 'Public Sans Variable', sans-serif;
+    --color-ring: var(--ring);
+    --color-input: var(--input);
+    --color-border: var(--border);
+    --color-destructive: var(--destructive);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-accent: var(--accent);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-muted: var(--muted);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-secondary: var(--secondary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-primary: var(--primary);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-popover: var(--popover);
+    --color-card-foreground: var(--card-foreground);
+    --color-card: var(--card);
+    --color-foreground: var(--foreground);
+    --color-background: var(--background);
+    --radius-sm: calc(var(--radius) * 0.6);
+    --radius-md: calc(var(--radius) * 0.8);
+    --radius-lg: var(--radius);
+    --radius-xl: calc(var(--radius) * 1.4);
+    --radius-2xl: calc(var(--radius) * 1.8);
+    --radius-3xl: calc(var(--radius) * 2.2);
+    --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+:root {
+    --radius: 0.625rem;
+    --background: oklch(0.972 0.006 195);
+    --foreground: oklch(0.25 0.03 200);
+    --card: oklch(1 0 0);
+    --popover: oklch(1 0 0);
+    --primary: oklch(0.39 0.06 185);
+    --secondary: oklch(0.94 0.012 190);
+    --muted: oklch(0.95 0.009 190);
+    --accent: oklch(0.93 0.022 188);
+    --destructive: oklch(0.53 0.19 27);
+    --border: oklch(0.89 0.013 195);
+    --input: oklch(0.82 0.018 195);
+    --ring: oklch(0.55 0.08 185);
+    --waiting: oklch(0.79 0.155 78);
+    --success: oklch(0.5 0.11 155);
+    --card-foreground: oklch(0.25 0.03 200);
+    --popover-foreground: oklch(0.25 0.03 200);
+    --primary-foreground: oklch(0.99 0.005 190);
+    --secondary-foreground: oklch(0.32 0.045 190);
+    --muted-foreground: oklch(0.47 0.025 200);
+    --accent-foreground: oklch(0.3 0.05 188);
+}
+
+.dark {
+    --background: oklch(0.2 0.018 195);
+    --foreground: oklch(0.95 0.008 190);
+    --card: oklch(0.245 0.022 193);
+    --popover: oklch(0.265 0.024 193);
+    --primary: oklch(0.8 0.095 182);
+    --secondary: oklch(0.31 0.026 193);
+    --muted: oklch(0.29 0.022 193);
+    --accent: oklch(0.33 0.035 190);
+    --destructive: oklch(0.73 0.16 25);
+    --border: oklch(1 0 0 / 11%);
+    --input: oklch(1 0 0 / 20%);
+    --ring: oklch(0.66 0.08 185);
+    --waiting: oklch(0.82 0.145 80);
+    --success: oklch(0.78 0.13 158);
+    --card-foreground: oklch(0.95 0.008 190);
+    --popover-foreground: oklch(0.95 0.008 190);
+    --primary-foreground: oklch(0.22 0.04 188);
+    --secondary-foreground: oklch(0.95 0.008 190);
+    --muted-foreground: oklch(0.74 0.02 192);
+    --accent-foreground: oklch(0.95 0.008 190);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+    }
+  body {
+    @apply bg-background text-foreground;
+    }
+  button:not(:disabled), [role="button"]:not(:disabled) {
+    cursor: pointer;
+    }
+  html {
+    @apply font-sans;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

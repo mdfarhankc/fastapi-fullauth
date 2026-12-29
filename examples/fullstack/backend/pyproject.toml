@@ -1,0 +1,30 @@
+[project]
+name = "fullauth-demo-backend"
+version = "0.0.0"
+description = "Full-stack example for fastapi-fullauth"
+requires-python = ">=3.11"
+dependencies = [
+  "aiosqlite>=0.22.1",
+  "asyncpg>=0.31.0",
+  "fastapi>=0.169.1",
+  "fastapi-fullauth[sqlalchemy,redis,oauth,passkey,mfa]",
+  "pydantic-settings>=2.14.1",
+  "uvicorn>=0.47.0",
+]
+
+[dependency-groups]
+dev = ["httpx>=0.28.1", "pytest>=9.0.3", "pytest-asyncio>=1.3.0"]
+
+[tool.uv]
+package = false
+
+# Runs against the library in this repository. In your own project, delete this
+# table and the published package is used.
+[tool.uv.sources]
+fastapi-fullauth = { path = "../../..", editable = true }
+
+[tool.pytest]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

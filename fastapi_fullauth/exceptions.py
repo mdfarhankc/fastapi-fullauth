@@ -22,6 +22,10 @@ __all__ = [
     "UnknownFieldsError",
     "UserAlreadyExistsError",
     "UserNotFoundError",
+    "credentials_error",
+    "forbidden_error",
+    "oauth_error",
+    "user_exists_error",
 ]
 
 
@@ -97,23 +101,47 @@ class UnknownFieldsError(FullAuthError):
         super().__init__(f"Unknown fields: {', '.join(sorted(fields))}")
 
 
-CREDENTIALS_EXCEPTION = HTTPException(
-    status_code=status.HTTP_401_UNAUTHORIZED,
-    detail="Could not validate credentials",
-    headers={"WWW-Authenticate": "Bearer"},
-)
+# A new instance per raise, never a shared one: raising extends the exception's
+# traceback, so a module-level instance would keep the frames of every request it
+# ever rejected, and the tokens in them, for the life of the process.
 
-FORBIDDEN_EXCEPTION = HTTPException(
-    status_code=status.HTTP_403_FORBIDDEN,
-    detail="Not enough permissions",
-)
 
-USER_EXISTS_EXCEPTION = HTTPException(
-    status_code=status.HTTP_409_CONFLICT,
-    detail="A user with this email already exists",
-)
+def credentials_error() -> HTTPException:
+    """401 for missing, invalid or revoked credentials."""
+    return HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Could not validate credentials",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
 
-OAUTH_ERROR_EXCEPTION = HTTPException(
-    status_code=status.HTTP_400_BAD_REQUEST,
-    detail="OAuth authentication failed",
-)
+
+def forbidden_error() -> HTTPException:
+    """403 for an authenticated user who lacks the required access."""
+    return HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Not enough permissions",
+    )
+
+
+def user_exists_error() -> HTTPException:
+    """409 for a registration that hits an existing account."""
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail="A user with this email already exists",
+    )
+
+
+def oauth_error() -> HTTPException:
+    """400 for any OAuth sign-in failure, without saying which."""
+    return HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="OAuth authentication failed",
+    )
+
+
+# Kept for code that imports or compares against them. Do not raise these; call
+# the matching function above.
+CREDENTIALS_EXCEPTION = credentials_error()
+FORBIDDEN_EXCEPTION = forbidden_error()
+USER_EXISTS_EXCEPTION = user_exists_error()
+OAUTH_ERROR_EXCEPTION = oauth_error()

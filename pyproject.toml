@@ -106,7 +106,11 @@ build-backend = "hatchling.build"
 path = "fastapi_fullauth/__init__.py"
 
 [tool.hatch.build.targets.wheel]
-packages = ["fastapi_fullauth"]
+only-include = ["fastapi_fullauth", "skills/fastapi-fullauth"]
+
+[tool.hatch.build.targets.wheel.sources]
+# Where `uvx library-skills` looks for the skill in an installed package.
+"skills/fastapi-fullauth" = "fastapi_fullauth/.agents/skills/fastapi-fullauth"
 
 [tool.mypy]
 python_version = "3.10"
@@ -132,9 +136,13 @@ filterwarnings = [
   "error::DeprecationWarning",
   "error::PendingDeprecationWarning",
   "ignore:In-memory backends in use:UserWarning",
+  # FastAPI 0.162.5 imports this on every start. It is the last release for
+  # Python 3.10, so the line goes when we drop 3.10.
+  "ignore:The opentelemetry._logs module is deprecated:DeprecationWarning",
 ]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 
 [tool.ruff]
 line-length = 100

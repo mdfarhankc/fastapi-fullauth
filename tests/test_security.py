@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from starlette.datastructures import Headers
 
 from fastapi_fullauth.middleware import CSRFMiddleware, SecurityHeadersMiddleware
 from fastapi_fullauth.middleware.ratelimit import RateLimitMiddleware
@@ -244,7 +245,7 @@ def test_get_client_ip_returns_rightmost_hop_by_default():
     from fastapi_fullauth.utils import get_client_ip
 
     request = MagicMock()
-    request.headers = {"X-Forwarded-For": "1.1.1.1, 10.0.0.1, 203.0.113.9"}
+    request.headers = Headers({"X-Forwarded-For": "1.1.1.1, 10.0.0.1, 203.0.113.9"})
     request.client.host = "127.0.0.1"
     assert get_client_ip(request, ["X-Forwarded-For"]) == "203.0.113.9"
 
@@ -256,7 +257,7 @@ def test_get_client_ip_ignores_spoofed_leftmost_entries():
 
     request = MagicMock()
     # Attacker sends "6.6.6.6"; the single trusted proxy appends the real peer.
-    request.headers = {"X-Forwarded-For": "6.6.6.6, 203.0.113.9"}
+    request.headers = Headers({"X-Forwarded-For": "6.6.6.6, 203.0.113.9"})
     request.client.host = "127.0.0.1"
     assert get_client_ip(request, ["X-Forwarded-For"], trusted_proxy_count=1) == "203.0.113.9"
 
@@ -268,7 +269,7 @@ def test_get_client_ip_respects_trusted_proxy_count():
 
     request = MagicMock()
     # spoofed, client, proxy1(appended by proxy2), proxy2 view is the peer
-    request.headers = {"X-Forwarded-For": "6.6.6.6, 203.0.113.9, 10.0.0.1"}
+    request.headers = Headers({"X-Forwarded-For": "6.6.6.6, 203.0.113.9, 10.0.0.1"})
     request.client.host = "127.0.0.1"
     assert get_client_ip(request, ["X-Forwarded-For"], trusted_proxy_count=2) == "203.0.113.9"
 
@@ -280,7 +281,7 @@ def test_get_client_ip_falls_back_when_chain_shorter_than_hops():
     from fastapi_fullauth.utils import get_client_ip
 
     request = MagicMock()
-    request.headers = {"X-Forwarded-For": "6.6.6.6"}
+    request.headers = Headers({"X-Forwarded-For": "6.6.6.6"})
     request.client.host = "127.0.0.1"
     assert get_client_ip(request, ["X-Forwarded-For"], trusted_proxy_count=2) == "127.0.0.1"
 
@@ -290,7 +291,7 @@ def test_get_client_ip_falls_back_to_client_host():
     from fastapi_fullauth.utils import get_client_ip
 
     request = MagicMock()
-    request.headers = {"X-Forwarded-For": "1.1.1.1"}
+    request.headers = Headers({"X-Forwarded-For": "1.1.1.1"})
     request.client.host = "127.0.0.1"
     assert get_client_ip(request, []) == "127.0.0.1"
     assert get_client_ip(request, None) == "127.0.0.1"
@@ -303,10 +304,12 @@ def test_request_session_metadata_clamps_to_column_widths():
     from fastapi_fullauth.utils import request_session_metadata
 
     request = MagicMock()
-    request.headers = {
-        "user-agent": "A" * 1000,
-        "X-Forwarded-For": "1" * 100,
-    }
+    request.headers = Headers(
+        {
+            "user-agent": "A" * 1000,
+            "X-Forwarded-For": "1" * 100,
+        }
+    )
     request.client.host = "127.0.0.1"
 
     user_agent, ip_address = request_session_metadata(request, ["X-Forwarded-For"])
@@ -320,7 +323,7 @@ def test_request_session_metadata_passes_through_normal_values():
     from fastapi_fullauth.utils import request_session_metadata
 
     request = MagicMock()
-    request.headers = {}
+    request.headers = Headers({})
     request.client.host = "203.0.113.7"
 
     user_agent, ip_address = request_session_metadata(request, [])

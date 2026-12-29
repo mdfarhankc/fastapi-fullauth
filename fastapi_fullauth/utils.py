@@ -70,7 +70,10 @@ def get_client_ip(
     """
     hops = trusted_proxy_count if trusted_proxy_count >= 1 else 1
     for header in trusted_headers or []:
-        value = request.headers.get(header)
+        # A proxy may append its own header line instead of extending the client's
+        # (HAProxy does). Lines join in order, so reading only the first would
+        # return whatever the client sent.
+        value = ",".join(request.headers.getlist(header))
         if not value:
             continue
         parts = [part.strip() for part in value.split(",") if part.strip()]

@@ -132,7 +132,7 @@ The user must already be logged in. Registration is a two-step challenge-respons
 
 **Step 1: Get registration options**
 
-Call `POST /api/v1/auth/passkeys/register/begin` with the user's access token. The backend returns WebAuthn creation options including a `challenge_key` and a `challenge`.
+Call `POST /api/v1/auth/passkeys/register/begin` with the user's access token. The backend returns WebAuthn creation options including a `challenge_key` and a `challenge`. If the user signed in more than five minutes ago it answers `403`; prompt for their password and retry with `{"current_password": "..."}` in the body.
 
 **Step 2: Prompt the user**
 

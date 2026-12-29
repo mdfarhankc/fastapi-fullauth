@@ -162,7 +162,7 @@ and `REAUTH_MAX_AGE_SECONDS` accept `0`, which means something for each of them.
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `LOGIN_FIELD` | `str` | `"email"` | Field used for login (`"email"`, `"username"`, etc.). |
-| `REAUTH_MAX_AGE_SECONDS` | `int` | `300` | How recently credentials must have been checked for a destructive action (deleting the account, setting a first password). Supplying the current password proves it too. `0` accepts only the password, which locks passwordless accounts out of those actions. |
+| `REAUTH_MAX_AGE_SECONDS` | `int` | `300` | How recently credentials must have been checked for a destructive action (deleting the account, setting a first password, changing two-factor, adding a passkey, linking a provider). Supplying the current password proves it too. `0` accepts only the password, which locks passwordless accounts out of those actions. |
 | `LOCKOUT_ENABLED` | `bool` | `True` | Enable account lockout after failed login attempts. |
 | `LOCKOUT_BACKEND` | `"memory" \| "redis"` | `"memory"` | Lockout storage backend. Use `"redis"` for multi-worker deployments. |
 | `MAX_LOGIN_ATTEMPTS` | `int` | `5` | Failed attempts before account lockout. |

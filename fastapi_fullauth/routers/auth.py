@@ -1,27 +1,31 @@
 import contextlib
 import logging
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Annotated, cast
 
-from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Body, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ValidationError
 
 from fastapi_fullauth.core.crypto import ahash_password
-from fastapi_fullauth.dependencies.current_user import _extract_optional_token, get_fullauth
+from fastapi_fullauth.dependencies.current_user import (
+    FullAuthDep,
+    OptionalTokenDep,
+)
 from fastapi_fullauth.exceptions import (
-    CREDENTIALS_EXCEPTION,
-    USER_EXISTS_EXCEPTION,
     AccountLockedError,
     AuthenticationError,
     InvalidPasswordError,
     TokenError,
     UserAlreadyExistsError,
+    credentials_error,
+    user_exists_error,
 )
 from fastapi_fullauth.flows import mfa as mfa_flow
-from fastapi_fullauth.flows.login import login
+from fastapi_fullauth.flows.login import authenticate_password
 from fastapi_fullauth.flows.logout import logout, logout_with_refresh_token
 from fastapi_fullauth.flows.refresh import refresh
 from fastapi_fullauth.flows.register import register
+from fastapi_fullauth.flows.tokens import issue_token_pair
 from fastapi_fullauth.routers._schemas import (
     LoginResponse,
     LogoutRequest,
@@ -76,8 +80,8 @@ def create_auth_router(
         request: Request,
         response: Response,
         background_tasks: BackgroundTasks,
-        fullauth: "FullAuth" = Depends(get_fullauth),
-        data: create_user_schema = Body(...),  # type: ignore[valid-type]
+        fullauth: FullAuthDep,
+        data: Annotated[create_user_schema, Body()],  # type: ignore[valid-type]
     ) -> UserSchema | MessageResponse:
         await fullauth.enforce_rate_limit(request, "register")
 
@@ -99,7 +103,7 @@ def create_auth_router(
             raise HTTPException(status_code=422, detail=str(e))
         except UserAlreadyExistsError:
             if not anti_enum:
-                raise USER_EXISTS_EXCEPTION
+                raise user_exists_error()
             # A new account pays for a password hash; without the same work here
             # the response time reveals that the email is already registered.
             try:
@@ -132,7 +136,7 @@ def create_auth_router(
         data: LoginRequest,  # type: ignore[valid-type]
         request: Request,
         response: Response,
-        fullauth: "FullAuth" = Depends(get_fullauth),
+        fullauth: FullAuthDep,
     ) -> TokenPair | MFARequiredResponse:
         await fullauth.enforce_rate_limit(request, "login")
 
@@ -147,29 +151,31 @@ def create_auth_router(
             request, fullauth.config.TRUSTED_PROXY_HEADERS, fullauth.config.TRUSTED_PROXY_COUNT
         )
 
+        # Authentication and token issue are two steps so that an account with
+        # a second factor never has a session minted for a sign-in that has not
+        # finished: an abandoned one would leave a live refresh token behind.
         try:
-            tokens = await login(
-                adapter=fullauth.adapter,
-                token_engine=fullauth.token_engine,
-                identifier=identifier,
-                password=password,
+            authenticated = await authenticate_password(
+                fullauth.adapter,
+                identifier,
+                password,
                 login_field=login_field,
                 lockout=fullauth.lockout,
-                extra_claims_provider=fullauth.get_custom_claims,
                 user=user,
                 hash_algorithm=fullauth.config.PASSWORD_HASH_ALGORITHM,
                 prevent_timing_attacks=fullauth.config.PREVENT_LOGIN_TIMING_ATTACKS,
                 max_password_length=fullauth.config.PASSWORD_MAX_LENGTH,
-                user_agent=user_agent,
-                ip_address=ip_address,
             )
         except (AccountLockedError, AuthenticationError):
-            raise CREDENTIALS_EXCEPTION
+            raise credentials_error()
+
+        user = authenticated
 
         # A correct password is only the first step for an account with a second
         # factor: hand back a short-lived token that buys the right to submit a
         # code and nothing else, never a session.
-        if user is not None and await mfa_flow.is_enabled(fullauth.adapter, user.id):
+        if fullauth.mfa_in_effect and await mfa_flow.is_enabled(fullauth.adapter, user.id):
+            fullauth.warn_if_mfa_unanswerable()
             pending = fullauth.token_engine.create_access_token(
                 user_id=str(user.id),
                 extra={"purpose": PENDING_PURPOSE},
@@ -178,6 +184,14 @@ def create_auth_router(
             response.status_code = 202
             return MFARequiredResponse(mfa_token=pending)
 
+        tokens = await issue_token_pair(
+            fullauth.adapter,
+            fullauth.token_engine,
+            user,
+            extra_claims=await fullauth.get_custom_claims(user),
+            user_agent=user_agent,
+            ip_address=ip_address,
+        )
         tokens = await write_tokens(response, fullauth, tokens)
 
         await fullauth.hooks.emit("after_login", user=user)
@@ -202,8 +216,8 @@ def create_auth_router(
     async def refresh_route(
         request: Request,
         response: Response,
-        fullauth: "FullAuth" = Depends(get_fullauth),
-        data: RefreshRequest | None = Body(None),
+        fullauth: FullAuthDep,
+        data: Annotated[RefreshRequest | None, Body()] = None,
     ) -> TokenPair:
         await fullauth.enforce_rate_limit(request, "refresh")
 
@@ -211,7 +225,7 @@ def create_auth_router(
             request, fullauth, data.refresh_token if data else None
         )
         if refresh_token is None:
-            raise CREDENTIALS_EXCEPTION
+            raise credentials_error()
 
         user_agent, ip_address = request_session_metadata(
             request, fullauth.config.TRUSTED_PROXY_HEADERS, fullauth.config.TRUSTED_PROXY_COUNT
@@ -227,7 +241,7 @@ def create_auth_router(
                 ip_address=ip_address,
             )
         except (TokenError, AuthenticationError):
-            raise CREDENTIALS_EXCEPTION
+            raise credentials_error()
 
         return await write_tokens(response, fullauth, tokens)
 
@@ -242,9 +256,9 @@ def create_auth_router(
     )
     async def logout_route(
         request: Request,
-        fullauth: "FullAuth" = Depends(get_fullauth),
-        token: str | None = Depends(_extract_optional_token),
-        data: LogoutRequest | None = Body(None),
+        fullauth: FullAuthDep,
+        token: OptionalTokenDep,
+        data: Annotated[LogoutRequest | None, Body()] = None,
     ) -> Response:
         refresh_token = await resolve_refresh_token(
             request, fullauth, data.refresh_token if data else None
@@ -292,10 +306,11 @@ async def _session_payload(fullauth: "FullAuth", token: str | None) -> TokenPayl
 
 
 def _credentials_error() -> JSONResponse:
+    error = credentials_error()
     return JSONResponse(
-        {"detail": CREDENTIALS_EXCEPTION.detail},
-        status_code=CREDENTIALS_EXCEPTION.status_code,
-        headers=CREDENTIALS_EXCEPTION.headers,
+        {"detail": error.detail},
+        status_code=error.status_code,
+        headers=error.headers,
     )
 
 
