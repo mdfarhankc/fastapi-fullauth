@@ -16,6 +16,8 @@ test("sign up, verify the email, then reset the password", async ({ page }) => {
   await signOut(page);
 
   await page.getByRole("link", { name: "Forgot your password?" }).click();
+  // The sign-in page has an "Email" box too, so wait until it is gone.
+  await expect(page.getByRole("heading", { name: "Reset your password" })).toBeVisible();
   await page.getByLabel("Email").fill(address("signup"));
   await page.getByRole("button", { name: "Send reset link" }).click();
   await expect(page.getByText("a link is on its way")).toBeVisible();
