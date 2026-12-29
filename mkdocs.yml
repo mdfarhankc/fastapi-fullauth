@@ -70,7 +70,7 @@ plugins:
         including the user primary key type: UUID by default, UserSchema[int] or UserSchema[str]
         otherwise. Source: https://github.com/mdfarhankc/fastapi-fullauth. PyPI:
         https://pypi.org/project/fastapi-fullauth/. Python 3.10 to 3.14, MIT licensed. Coding
-        agents can install the Agent Skill with: npx skills add mdfarhankc/fastapi-fullauth
+        agents can install the Agent Skill with: uvx library-skills
       sections:
         Getting started:
           - index.md: Overview, features, installation, quick start example, route table, and composable routers

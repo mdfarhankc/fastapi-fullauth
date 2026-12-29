@@ -5,6 +5,7 @@
 ### Added
 
 - **A full-stack example.** `examples/fullstack` is a React (Tailwind and shadcn/ui) app and API that use every feature of the library: passwords, email links, two-factor, passkeys, OAuth, sessions, roles and permissions. It runs with `docker compose up` and shows each API request as you click.
+- **`uvx library-skills` installs the Agent Skill.** The package now carries the skill, so the one you get matches the version you have installed. `npx skills add mdfarhankc/fastapi-fullauth` still works.
 
 ### Fixed
 

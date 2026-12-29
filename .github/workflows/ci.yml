@@ -19,6 +19,19 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run mypy --strict fastapi_fullauth
 
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13"
+      - run: uv build
+      - name: The wheel carries the whole Agent Skill
+        run: |
+          unzip -q dist/*.whl -d wheel
+          diff -r skills/fastapi-fullauth wheel/fastapi_fullauth/.agents/skills/fastapi-fullauth
+
   fullstack-example:
     runs-on: ubuntu-latest
     env:

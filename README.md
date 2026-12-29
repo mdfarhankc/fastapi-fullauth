@@ -401,6 +401,12 @@ fastapi-users is in maintenance mode. The [migration guide](https://mdfarhankc.g
 Using an AI coding assistant? Install the fastapi-fullauth [Agent Skill](https://agentskills.io/) so it knows the library's APIs, contracts, and pitfalls:
 
 ```bash
+uvx library-skills
+```
+
+It links the skill that came with the version you have installed, so the two stay in step. Without a Python project, or on fastapi-fullauth 0.19.0 and older, install it from the repository:
+
+```bash
 npx skills add mdfarhankc/fastapi-fullauth
 ```
 

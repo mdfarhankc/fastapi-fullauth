@@ -106,7 +106,11 @@ build-backend = "hatchling.build"
 path = "fastapi_fullauth/__init__.py"
 
 [tool.hatch.build.targets.wheel]
-packages = ["fastapi_fullauth"]
+only-include = ["fastapi_fullauth", "skills/fastapi-fullauth"]
+
+[tool.hatch.build.targets.wheel.sources]
+# Where `uvx library-skills` looks for the skill in an installed package.
+"skills/fastapi-fullauth" = "fastapi_fullauth/.agents/skills/fastapi-fullauth"
 
 [tool.mypy]
 python_version = "3.10"

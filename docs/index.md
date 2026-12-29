@@ -147,6 +147,12 @@ The combined router mounts under `/api/v1/auth` by default. Admin, OAuth, and pa
 Install the fastapi-fullauth [Agent Skill](https://agentskills.io/) so your coding agent (Claude Code, Codex, Cursor, GitHub Copilot, Gemini CLI, and others) knows the library's APIs, contracts, and pitfalls:
 
 ```bash
+uvx library-skills
+```
+
+It links the skill that came with the version you have installed, so the two stay in step. Without a Python project, or on fastapi-fullauth 0.19.0 and older, install it from the repository:
+
+```bash
 npx skills add mdfarhankc/fastapi-fullauth
 ```
 
