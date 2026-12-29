@@ -1,17 +1,5 @@
 # Changelog
 
-## Unreleased
-
-### Added
-
-- **A full-stack example.** `examples/fullstack` is a React (Tailwind and shadcn/ui) app and API that use every feature of the library: passwords, email links, two-factor, passkeys, OAuth, sessions, roles and permissions. It runs with `docker compose up` and shows each API request as you click.
-- **`uvx library-skills` installs the Agent Skill.** The package now carries the skill, so the one you get matches the version you have installed. `npx skills add mdfarhankc/fastapi-fullauth` still works.
-
-### Fixed
-
-- **Passkeys created on Windows could never sign in with `webauthn` 3.1.** That release asks for ES384 keys first. Windows Hello creates one, but some security chips (TPMs) then fail every sign-in with "Something went wrong". New passkeys now use ES256, EdDSA or RS256, whichever version of `webauthn` is installed. A passkey that already has this problem cannot be repaired: remove it and add a new one.
-- **Passkey sign-in could be refused with some security keys.** The server requires a PIN or biometric check by default, but sign-in told the browser it was only preferred, so a key could skip it and be rejected. The browser is now told what `PASSKEY_REQUIRE_USER_VERIFICATION` says. If you call `begin_authentication` yourself with that setting off, pass `require_user_verification=False`.
-
 ## 0.19.0
 
 ### Security
@@ -27,6 +15,8 @@
 
 ### Added
 
+- **A full-stack example.** `examples/fullstack` is a React (Tailwind and shadcn/ui) app and API that use every feature of the library: passwords, email links, two-factor, passkeys, OAuth, sessions, roles and permissions. It runs with `docker compose up` and shows each API request as you click.
+- **`uvx library-skills` installs the Agent Skill.** The package now carries the skill, so the one you get matches the version you have installed. `npx skills add mdfarhankc/fastapi-fullauth` still works.
 - `POST /oauth/{provider}/link/authorize`, which takes `current_password` for a session that is no longer recent.
 - `AbstractUserAdapter.clear_password()`. It has a default, so custom adapters need no change.
 
@@ -39,6 +29,8 @@
 
 ### Fixed
 
+- **Passkeys created on Windows could never sign in with `webauthn` 3.1.** That release asks for ES384 keys first. Windows Hello creates one, but some security chips (TPMs) then fail every sign-in with "Something went wrong". New passkeys now use ES256, EdDSA or RS256, whichever version of `webauthn` is installed. A passkey that already has this problem cannot be repaired: remove it and add a new one.
+- **Passkey sign-in could be refused with some security keys.** The server requires a PIN or biometric check by default, but sign-in told the browser it was only preferred, so a key could skip it and be rejected. The browser is now told what `PASSKEY_REQUIRE_USER_VERIFICATION` says. If you call `begin_authentication` yourself with that setting off, pass `require_user_verification=False`.
 - **Custom claims were missing from the first token after OAuth and passkey sign-in,** and appeared only after a refresh.
 - Documentation that described custom backends as a config setting and `require_role()` as reading the token.
 - **An abandoned two-factor sign-in left a live session behind.** `/auth/login` minted and stored a refresh token before checking whether the account had a second factor, then returned `202` and dropped the pair without revoking it. Anyone who knew the password but not the code could grow the victim's session list, and the refresh token table, one row per attempt. Authentication and token issue are now two steps, and nothing is minted until the second factor has passed. If you call `flows.login` directly its behaviour is unchanged; the new `flows.authenticate_password` is the half that only checks the password.

@@ -150,7 +150,7 @@ Install the fastapi-fullauth [Agent Skill](https://agentskills.io/) so your codi
 uvx library-skills
 ```
 
-It links the skill that came with the version you have installed, so the two stay in step. Without a Python project, or on fastapi-fullauth 0.19.0 and older, install it from the repository:
+It links the skill that came with the version you have installed, so the two stay in step. Without a Python project, or on fastapi-fullauth 0.18.0 and older, install it from the repository:
 
 ```bash
 npx skills add mdfarhankc/fastapi-fullauth
